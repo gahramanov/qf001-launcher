@@ -4,6 +4,8 @@ import android.Manifest;
 import android.app.Activity;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.graphics.Color;
+import android.graphics.Insets;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.LinearGradient;
@@ -34,6 +36,9 @@ import android.service.notification.NotificationListenerService;
 import android.text.TextUtils;
 import android.text.format.DateFormat;
 import android.util.TypedValue;
+import android.view.Window;
+import android.view.WindowInsets;
+import android.view.WindowManager;
 import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.View;
@@ -58,6 +63,8 @@ public class MainActivity extends Activity implements MediaHub.Listener, NotifLi
 
     private FrameLayout root, stage;
     private int builtW, builtH, builtRev = -1;
+    /** Height of the system status bar; the map runs up behind it. */
+    private int topInset, builtTop = -1;
     private int accent;
 
     private final SidebarButtonView[] slotViews = new SidebarButtonView[Prefs.SLOTS];
@@ -168,13 +175,17 @@ public class MainActivity extends Activity implements MediaHub.Listener, NotifLi
         root = new FrameLayout(this);
         root.setBackground(Ui.screenBg());
         setContentView(root);
+        seeThroughStatusBar();
         root.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
             @Override
             public void onLayoutChange(View v, int l, int t, int r, int bt, int ol, int ot, int oRight, int oBottom) {
-                final int ww = r - l, hh = bt - t;
-                if (ww > 0 && hh > 0 && (ww != builtW || hh != builtH)) {
+                // Lay out in the same area as before (below the status bar), so nothing moves.
+                final int ww = r - l - root.getPaddingLeft() - root.getPaddingRight();
+                final int hh = bt - t - root.getPaddingTop() - root.getPaddingBottom();
+                if (ww > 0 && hh > 0 && (ww != builtW || hh != builtH || topInset != builtTop)) {
                     builtW = ww;
                     builtH = hh;
+                    builtTop = topInset;
                     root.post(new Runnable() {
                         @Override
                         public void run() {
@@ -312,6 +323,8 @@ public class MainActivity extends Activity implements MediaHub.Listener, NotifLi
         }
         root.removeAllViews();
         stage = new FrameLayout(this);
+        stage.setClipChildren(false);
+        stage.setClipToPadding(false);
         root.addView(stage, new FrameLayout.LayoutParams(Ui.px(W), Ui.px(H), Gravity.CENTER));
         glass = Prefs.LAYOUT_GLASS.equals(Prefs.layout(this));
         headingBig = null;
@@ -423,12 +436,68 @@ public class MainActivity extends Activity implements MediaHub.Listener, NotifLi
         Weather.maybeFetch(lat, lon, weatherDone);
     }
 
+    /**
+     * Makes the status bar see-through. The window then reaches up behind it, so the
+     * root gets the bars' height as padding: the widgets keep exactly their old places.
+     */
+    private void seeThroughStatusBar() {
+        Window w = getWindow();
+        w.clearFlags(WindowManager.LayoutParams.FLAG_TRANSLUCENT_STATUS);
+        w.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
+        w.setStatusBarColor(Color.TRANSPARENT);
+        if (Build.VERSION.SDK_INT >= 30) {
+            w.setDecorFitsSystemWindows(false);
+        } else {
+            w.getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                    | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
+        }
+        root.setClipChildren(false);
+        root.setClipToPadding(false);
+        root.setOnApplyWindowInsetsListener(new View.OnApplyWindowInsetsListener() {
+            @Override
+            public WindowInsets onApplyWindowInsets(View v, WindowInsets in) {
+                int l, t, r, b;
+                if (Build.VERSION.SDK_INT >= 30) {
+                    Insets bars = in.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
+                    l = bars.left;
+                    t = bars.top;
+                    r = bars.right;
+                    b = bars.bottom;
+                } else {
+                    l = in.getSystemWindowInsetLeft();
+                    t = in.getSystemWindowInsetTop();
+                    r = in.getSystemWindowInsetRight();
+                    b = in.getSystemWindowInsetBottom();
+                }
+                topInset = t;
+                if (root.getPaddingLeft() != l || root.getPaddingTop() != t
+                        || root.getPaddingRight() != r || root.getPaddingBottom() != b) {
+                    root.setPadding(l, t, r, b);
+                }
+                return in;
+            }
+        });
+        root.requestApplyInsets();
+    }
+
+    /** Pixels between the top of the screen and the top of the stage (status bar plus any gap). */
+    private int aboveStage() {
+        return root.getPaddingTop() + Math.max(0, (builtH - Ui.px(H)) / 2);
+    }
+
     // ------------------------------------------------------------ glass layout
 
     private void buildGlass() {
         map = createMap();
-        map.setAnchor(400f / W, 0.62f);
-        stage.addView(map.view(), Ui.at(0, 0, W, H));
+        // The map also fills the see-through status bar above the stage. The car stays
+        // at the same spot on screen as before.
+        int above = aboveStage();
+        int mapH = Ui.px(H) + above;
+        map.setAnchor(400f / W, (above + Ui.px(H) * 0.62f) / mapH);
+        FrameLayout.LayoutParams mlp = Ui.at(0, 0, W, H);
+        mlp.topMargin = -above;
+        mlp.height = mapH;
+        stage.addView(map.view(), mlp);
         map.setOnMapClick(new Runnable() {
             @Override
             public void run() {
@@ -436,7 +505,20 @@ public class MainActivity extends Activity implements MediaHub.Listener, NotifLi
             }
         });
         startMap();
-        stage.addView(shadeView(), Ui.at(0, 0, W, H));
+        FrameLayout.LayoutParams slp = Ui.at(0, 0, W, H);
+        slp.topMargin = -above;
+        slp.height = mapH;
+        stage.addView(shadeView(), slp);
+        if (above > 0) {
+            // A light dark fade under the status bar icons, so they stay readable on the map.
+            View scrim = new View(this);
+            scrim.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                    new int[]{0x8C000000, 0x33000000, 0x00000000}));
+            FrameLayout.LayoutParams sc = new FrameLayout.LayoutParams(Ui.px(W), above + Ui.px(18));
+            sc.gravity = Gravity.TOP | Gravity.LEFT;
+            sc.topMargin = -above;
+            stage.addView(scrim, sc);
+        }
         buildGlassDock();
         buildGlassNav();
         buildGlassMusic();
