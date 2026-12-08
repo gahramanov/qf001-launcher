@@ -36,8 +36,10 @@ import java.util.Locale;
 /** Launcher settings: sidebar buttons, accent colour, card apps, permissions. */
 public class SettingsActivity extends Activity {
 
+    static final String EXTRA_GPS_TEST = "gps_test";
     private static final int REQ_LOCATION = 11;
 
+    private LinearLayout carBox;
     private LinearLayout slotsBox, accentBox, cardsBox, mapBox, permsBox, layoutBox, updatesBox;
 
     private static final String[] MAP_STYLES = {
@@ -89,6 +91,16 @@ public class SettingsActivity extends Activity {
                 + "Long-press the app grid button to open these settings.");
         slots.addView(hint, Ui.margins(Ui.ll(Ui.MATCH, Ui.WRAP), 6, 10, 6, 4));
         lcol.addView(slots, Header.cardLp());
+
+        LinearLayout carCard = Header.card(this, "MY CAR PAGE");
+        carBox = Ui.col(this);
+        carCard.addView(carBox);
+        TextView carHint = Ui.text(this, 12, 0xFF7F7F86, Ui.regular);
+        carHint.setSingleLine(false);
+        carHint.setText("Shows your car on a showroom stage. A PNG with the background removed looks best. "
+                + "Long-press the Camera tile there to pick another camera app.");
+        carCard.addView(carHint, Ui.margins(Ui.ll(Ui.MATCH, Ui.WRAP), 4, 6, 4, 4));
+        lcol.addView(carCard, Header.cardLp());
 
         LinearLayout acc = Header.card(this, "ACCENT COLOUR");
         accentBox = Ui.row(this);
@@ -162,6 +174,15 @@ public class SettingsActivity extends Activity {
         about.addView(infoText("Subhan Gahramanov (Gladius Agency)"));
         about.addView(infoText("Map data © OpenStreetMap contributors, map tiles OpenFreeMap / OpenMapTiles. Dark Matter tiles © CARTO. Weather data by Open-Meteo.com."));
         rcol.addView(about, Header.cardLp());
+
+        if (getIntent() != null && getIntent().getBooleanExtra(EXTRA_GPS_TEST, false)) {
+            root.post(new Runnable() {
+                @Override
+                public void run() {
+                    showGpsTest();
+                }
+            });
+        }
     }
 
     @Override
@@ -177,6 +198,7 @@ public class SettingsActivity extends Activity {
     }
 
     private void refresh() {
+        fillCar();
         fillSlots();
         fillAccent();
         fillLayout();
@@ -184,6 +206,77 @@ public class SettingsActivity extends Activity {
         fillMap();
         fillPerms();
         fillUpdates();
+    }
+
+    private void fillCar() {
+        carBox.removeAllViews();
+        final boolean on = Prefs.showCarButton(this);
+        carBox.addView(valueRow("Car button in the dock", on ? "On" : "Off", new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                Prefs.setShowCarButton(SettingsActivity.this, !on);
+                refresh();
+            }
+        }));
+        carBox.addView(Header.divider(this));
+        carBox.addView(valueRow("Car name", Prefs.carName(this), new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                askCarName();
+            }
+        }));
+        carBox.addView(Header.divider(this));
+        carBox.addView(valueRow("Car photo", CarPhoto.has(this) ? "Change" : "Choose", new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                Intent i = new Intent(SettingsActivity.this, CarActivity.class);
+                i.putExtra(CarActivity.EXTRA_PICK, true);
+                startActivity(i);
+            }
+        }));
+        carBox.addView(Header.divider(this));
+        String cam = Prefs.camPkg(this);
+        carBox.addView(valueRow("Camera tile opens", cam.length() == 0 ? "Ask first time" : Apps.label(this, cam),
+                new View.OnClickListener() {
+                    @Override
+                    public void onClick(View v) {
+                        AppPicker.show(SettingsActivity.this, "Which app shows your camera?", true, new AppPicker.Callback() {
+                            @Override
+                            public void onPicked(Apps.AppEntry app) {
+                                Prefs.setCamPkg(SettingsActivity.this, app == null ? "" : app.pkg);
+                                refresh();
+                            }
+                        });
+                    }
+                }));
+        carBox.addView(Header.divider(this));
+        carBox.addView(actionRow("Open the My car page", "Open", new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                startActivity(new Intent(SettingsActivity.this, CarActivity.class));
+            }
+        }));
+    }
+
+    private void askCarName() {
+        final EditText input = new EditText(this);
+        input.setSingleLine(true);
+        input.setText(Prefs.carName(this));
+        input.setSelection(input.getText().length());
+        int p = Ui.px(20);
+        input.setPadding(p, p / 2, p, p / 2);
+        new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                .setTitle("Car name")
+                .setView(input)
+                .setPositiveButton("Save", new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface d, int which) {
+                        Prefs.setCarName(SettingsActivity.this, input.getText().toString());
+                        refresh();
+                    }
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
     }
 
     private void fillMap() {
