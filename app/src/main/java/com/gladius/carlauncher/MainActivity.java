@@ -491,6 +491,7 @@ public class MainActivity extends Activity implements MediaHub.Listener, NotifLi
             @Override
             public void onClick(View v) {
                 startActivity(new Intent(MainActivity.this, AppDrawerActivity.class));
+                overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out);
             }
         });
         appsArea.setOnLongClickListener(new View.OnLongClickListener() {
@@ -812,6 +813,7 @@ public class MainActivity extends Activity implements MediaHub.Listener, NotifLi
             @Override
             public void onClick(View v) {
                 startActivity(new Intent(MainActivity.this, AppDrawerActivity.class));
+                overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out);
             }
         });
         apps.setOnLongClickListener(new View.OnLongClickListener() {
