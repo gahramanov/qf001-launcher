@@ -25,7 +25,8 @@ Pick one.
 
 1. Create a new private repository and upload this folder (keep the `.github` folder).
 2. Open the **Actions** tab. The **Build APK** job runs on every upload.
-3. When it turns green, open it and download **CarLauncher-apk** at the bottom.
+3. When it turns green, the APK is published under **Releases**. The newest build is always at
+   `https://github.com/gahramanov/qf001-launcher/releases/latest/download/CarLauncher.apk`.
 
 **Command line** (Android SDK already installed): `./gradlew assembleRelease`
 gives `app/build/outputs/apk/release/app-release.apk`.
