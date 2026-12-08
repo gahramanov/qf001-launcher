@@ -11,7 +11,9 @@ import android.graphics.Paint;
 import android.graphics.RadialGradient;
 import android.graphics.Shader;
 import android.graphics.BitmapFactory;
+import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.LayerDrawable;
 import android.location.GnssStatus;
 import android.location.Location;
 import android.location.LocationListener;
@@ -615,10 +617,7 @@ public class MainActivity extends Activity implements MediaHub.Listener, NotifLi
 
         LinearLayout top = Ui.row(this);
         art = new ImageView(this);
-        GradientDrawable ap = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
-                new int[]{Ui.lighten(accent, 0.2f), 0xFF5E2BFF});
-        ap.setCornerRadius(Ui.px(20));
-        art.setBackground(ap);
+        art.setBackground(ambientRed(20, 104));
         art.setClipToOutline(true);
         top.addView(art, Ui.ll(104, 104));
         LinearLayout tc = Ui.col(this);
@@ -948,7 +947,7 @@ public class MainActivity extends Activity implements MediaHub.Listener, NotifLi
         LinearLayout top = Ui.row(this);
         art = new ImageView(this);
         art.setClipToOutline(true);
-        art.setBackground(artPlaceholder());
+        art.setBackground(ambientRed(14, 112));
         top.addView(art, Ui.ll(112, 112));
         LinearLayout tc = Ui.col(this);
         mSource = Ui.text(this, 10.5f, accent, Ui.bold);
@@ -1095,11 +1094,26 @@ public class MainActivity extends Activity implements MediaHub.Listener, NotifLi
         return b;
     }
 
-    private GradientDrawable artPlaceholder() {
-        GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
-                new int[]{Ui.lighten(accent, 0.15f), Ui.shade(accent, 0.3f)});
-        g.setCornerRadius(Ui.px(14));
-        return g;
+    /**
+     * Album art placeholder: deep red that glows brighter in one corner,
+     * like the red interior lights, instead of one flat colour.
+     */
+    private static Drawable ambientRed(float radius, float size) {
+        float r = Ui.px(radius);
+        GradientDrawable base = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                new int[]{0xFFFF4636, 0xFFD0122B, 0xFF5A0611});
+        base.setCornerRadius(r);
+        GradientDrawable glow = new GradientDrawable();
+        glow.setGradientType(GradientDrawable.RADIAL_GRADIENT);
+        glow.setColors(new int[]{0x99FF8F70, 0x33FF3B30, 0x00FF3B30});
+        glow.setGradientCenter(0.2f, 0.16f);
+        glow.setGradientRadius(Ui.px(size * 0.85f));
+        glow.setCornerRadius(r);
+        GradientDrawable edge = new GradientDrawable();
+        edge.setCornerRadius(r);
+        edge.setColor(0x00000000);
+        edge.setStroke(Math.max(1, Ui.px(1)), 0x33FFB4A8);
+        return new LayerDrawable(new Drawable[]{base, glow, edge});
     }
 
     // ---------------------------------------------------------------- actions
