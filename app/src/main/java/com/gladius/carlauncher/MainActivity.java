@@ -7,6 +7,7 @@ import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.drawable.GradientDrawable;
+import android.location.GnssStatus;
 import android.location.Location;
 import android.location.LocationListener;
 import android.location.LocationManager;
@@ -16,10 +17,12 @@ import android.media.MediaMetadata;
 import android.media.session.MediaController;
 import android.media.session.PlaybackState;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
+import android.provider.Settings;
 import android.service.notification.NotificationListenerService;
 import android.text.TextUtils;
 import android.view.Gravity;
@@ -86,12 +89,18 @@ public class MainActivity extends Activity implements MediaHub.Listener, NotifLi
     private long lastGpsAt;
     private float lastBearing;
     private boolean bearingKnown;
+    private Location lastKnown, prevGps, prevBearingFix;
+    private GnssStatus.Callback gnssCb;
+    private int satsUsed, satsSeen;
+    private int ticks;
+    private boolean askedFromChip;
 
     private final Handler h = new Handler(Looper.getMainLooper());
     private final Runnable tick = new Runnable() {
         @Override
         public void run() {
             updateProgress();
+            if (++ticks % 2 == 0) checkGps();
             h.postDelayed(this, 500);
         }
     };
@@ -199,7 +208,13 @@ public class MainActivity extends Activity implements MediaHub.Listener, NotifLi
     @Override
     public void onRequestPermissionsResult(int code, String[] perms, int[] res) {
         super.onRequestPermissionsResult(code, perms, res);
-        if (code == REQ_LOCATION) startLocation();
+        if (code == REQ_LOCATION) {
+            startLocation();
+            registerGnss();
+            showNoFix();
+            if (askedFromChip && !hasFineLocation()) Apps.openAppInfo(this, getPackageName());
+            askedFromChip = false;
+        }
     }
 
     // ------------------------------------------------------------------ build
@@ -219,8 +234,12 @@ public class MainActivity extends Activity implements MediaHub.Listener, NotifLi
         onNav(NotifListener.current);
         renderMusic();
         renderRadio();
-        if (lastLoc != null) applyLocation(lastLoc);
-        else showNoFix();
+        if (lastLoc != null) {
+            applyLocation(lastLoc);
+        } else if (lastKnown != null) {
+            map.setLocation(lastKnown.getLatitude(), lastKnown.getLongitude(), 0, false);
+        }
+        checkGps();
     }
 
     private void buildSidebar() {
@@ -380,6 +399,12 @@ public class MainActivity extends Activity implements MediaHub.Listener, NotifLi
         FrameLayout.LayoutParams clp = new FrameLayout.LayoutParams(Ui.WRAP, Ui.WRAP, Gravity.BOTTOM | Gravity.RIGHT);
         clp.rightMargin = Ui.px(14);
         clp.bottomMargin = Ui.px(18);
+        chip.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                onChipClick();
+            }
+        });
         card.addView(chip, clp);
     }
 
@@ -854,33 +879,82 @@ public class MainActivity extends Activity implements MediaHub.Listener, NotifLi
                 || checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED;
     }
 
+    private boolean hasFineLocation() {
+        return checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED;
+    }
+
+    private boolean locationEnabled() {
+        if (lm == null) return false;
+        try {
+            if (Build.VERSION.SDK_INT >= 28) return lm.isLocationEnabled();
+            return lm.isProviderEnabled(LocationManager.GPS_PROVIDER)
+                    || lm.isProviderEnabled(LocationManager.NETWORK_PROVIDER);
+        } catch (Exception e) {
+            return true;
+        }
+    }
+
     private void startLocation() {
         if (locationOn || lm == null) return;
         if (!hasLocationPermission()) {
-            if (headingText != null) headingText.setText("Location not allowed");
+            showNoFix();
             return;
         }
+        // Asking for updates also works while location is off: they start once it is turned on.
         try {
-            if (lm.isProviderEnabled(LocationManager.GPS_PROVIDER)) {
-                lm.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000, 0, locListener, Looper.getMainLooper());
-            }
-            if (lm.isProviderEnabled(LocationManager.NETWORK_PROVIDER)) {
-                lm.requestLocationUpdates(LocationManager.NETWORK_PROVIDER, 5000, 0, locListener, Looper.getMainLooper());
-            }
-            locationOn = true;
-            if (lastLoc == null) {
-                Location g = lm.getLastKnownLocation(LocationManager.GPS_PROVIDER);
-                Location n = lm.isProviderEnabled(LocationManager.NETWORK_PROVIDER)
-                        ? lm.getLastKnownLocation(LocationManager.NETWORK_PROVIDER) : null;
-                Location best = g != null ? g : n;
-                if (best != null) applyLocation(best);
-            }
+            lm.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000, 0, locListener, Looper.getMainLooper());
         } catch (SecurityException | IllegalArgumentException ignored) {
+        }
+        try {
+            lm.requestLocationUpdates(LocationManager.NETWORK_PROVIDER, 5000, 0, locListener, Looper.getMainLooper());
+        } catch (SecurityException | IllegalArgumentException ignored) {
+        }
+        registerGnss();
+        locationOn = true;
+        if (lastLoc == null && lastKnown == null) {
+            try {
+                Location g = lm.getLastKnownLocation(LocationManager.GPS_PROVIDER);
+                Location n = lm.getLastKnownLocation(LocationManager.NETWORK_PROVIDER);
+                lastKnown = g != null ? g : n;
+            } catch (SecurityException | IllegalArgumentException ignored) {
+            }
+            if (lastKnown != null && map != null) {
+                map.setLocation(lastKnown.getLatitude(), lastKnown.getLongitude(), 0, false);
+            }
+        }
+        if (lastGpsAt == 0) showNoFix();
+    }
+
+    private void registerGnss() {
+        if (gnssCb != null || !hasFineLocation()) return;
+        GnssStatus.Callback cb = new GnssStatus.Callback() {
+            @Override
+            public void onSatelliteStatusChanged(GnssStatus status) {
+                int seen = status.getSatelliteCount(), used = 0;
+                for (int i = 0; i < seen; i++) {
+                    if (status.usedInFix(i)) used++;
+                }
+                satsSeen = seen;
+                satsUsed = used;
+            }
+        };
+        try {
+            lm.registerGnssStatusCallback(cb, new Handler(Looper.getMainLooper()));
+            gnssCb = cb;
+        } catch (SecurityException ignored) {
         }
     }
 
     private void stopLocation() {
-        if (!locationOn || lm == null) return;
+        if (lm == null) return;
+        if (gnssCb != null) {
+            try {
+                lm.unregisterGnssStatusCallback(gnssCb);
+            } catch (Exception ignored) {
+            }
+            gnssCb = null;
+        }
+        if (!locationOn) return;
         try {
             lm.removeUpdates(locListener);
         } catch (Exception ignored) {
@@ -888,32 +962,78 @@ public class MainActivity extends Activity implements MediaHub.Listener, NotifLi
         locationOn = false;
     }
 
+    /** Called about once a second: shows "--" and the reason while there is no fresh GPS fix. */
+    private void checkGps() {
+        if (lastGpsAt == 0 || SystemClock.elapsedRealtime() - lastGpsAt > 5000) showNoFix();
+    }
+
     private void showNoFix() {
         if (speedText == null) return;
         speedText.setText("--");
-        headingText.setText(hasLocationPermission() ? "Waiting for GPS" : "Location not allowed");
+        String s;
+        if (!hasLocationPermission()) s = "Location not allowed \u00B7 tap here";
+        else if (!hasFineLocation()) s = "Allow precise location \u00B7 tap here";
+        else if (!locationEnabled()) s = "Location is off \u00B7 tap here";
+        else if (satsSeen > 0) s = "Searching GPS \u00B7 " + satsUsed + "/" + satsSeen + " satellites";
+        else s = "Searching GPS";
+        headingText.setText(s);
+    }
+
+    private void onChipClick() {
+        if (!hasFineLocation()) {
+            askedFromChip = true;
+            requestPermissions(new String[]{Manifest.permission.ACCESS_FINE_LOCATION,
+                    Manifest.permission.ACCESS_COARSE_LOCATION}, REQ_LOCATION);
+        } else if (!locationEnabled()) {
+            try {
+                startActivity(new Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS));
+            } catch (Exception e) {
+                Apps.openAppInfo(this, getPackageName());
+            }
+        }
     }
 
     private void applyLocation(Location l) {
         boolean gps = LocationManager.GPS_PROVIDER.equals(l.getProvider());
         if (!gps && lastGpsAt > 0 && SystemClock.elapsedRealtime() - lastGpsAt < 10000) return;
-        if (gps) lastGpsAt = SystemClock.elapsedRealtime();
         lastLoc = l;
-        float speed = l.hasSpeed() ? l.getSpeed() : 0f;
-        if (l.hasBearing() && speed > 1.5f) {
+        float speed = -1f;
+        if (gps) {
+            lastGpsAt = SystemClock.elapsedRealtime();
+            if (l.hasSpeed()) {
+                speed = l.getSpeed();
+            } else if (prevGps != null) {
+                // Some units leave out the speed: work it out from the last two fixes.
+                double dt = (l.getElapsedRealtimeNanos() - prevGps.getElapsedRealtimeNanos()) / 1e9;
+                if (dt > 0.5 && dt < 10) speed = (float) (prevGps.distanceTo(l) / dt);
+            }
+            if (speed < 0) speed = 0f;
+            prevGps = l;
+        }
+        if (speed > 1.5f && l.hasBearing()) {
             lastBearing = l.getBearing();
             bearingKnown = true;
+        } else if (speed > 1.5f && prevBearingFix != null && prevBearingFix.distanceTo(l) > 8) {
+            lastBearing = prevBearingFix.bearingTo(l);
+            bearingKnown = true;
         }
+        if (gps && (prevBearingFix == null || prevBearingFix.distanceTo(l) > 8)) prevBearingFix = l;
         if (map == null) return;
         map.setLocation(l.getLatitude(), l.getLongitude(), lastBearing, bearingKnown);
+        if (!gps) {
+            speedText.setText("--");
+            headingText.setText("Approximate position \u00B7 searching GPS");
+            return;
+        }
         speedText.setText(String.valueOf(Math.round(speed * 3.6f)));
         StringBuilder sb = new StringBuilder();
         if (bearingKnown) {
-            sb.append(compass(lastBearing)).append(' ').append(Math.round(lastBearing) % 360).append('°');
+            sb.append(compass(lastBearing)).append(' ').append(Math.round((lastBearing + 360) % 360) % 360).append('\u00B0');
         } else {
-            sb.append(gps ? "GPS fix" : "Approximate");
+            sb.append("GPS fix");
+            if (satsUsed > 0) sb.append(" \u00B7 ").append(satsUsed).append(" satellites");
         }
-        if (l.hasAltitude()) sb.append(" · ALT ").append(Math.round(l.getAltitude())).append(" m");
+        if (l.hasAltitude()) sb.append(" \u00B7 ALT ").append(Math.round(l.getAltitude())).append(" m");
         headingText.setText(sb.toString());
     }
 
