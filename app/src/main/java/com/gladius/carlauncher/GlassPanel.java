@@ -20,6 +20,8 @@ final class GlassPanel extends FrameLayout {
     GlassPanel(Context c, final CarMap source, float radius) {
         super(c);
         this.source = source;
+        // Panels catch taps on their empty parts, so a near-miss never opens the map's app.
+        setClickable(true);
         GradientDrawable shape = Ui.round(0x33121418, radius);
         setBackground(shape);
         setClipToOutline(true);

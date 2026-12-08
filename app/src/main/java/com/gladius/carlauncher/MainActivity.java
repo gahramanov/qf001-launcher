@@ -395,26 +395,34 @@ public class MainActivity extends Activity implements MediaHub.Listener, NotifLi
             slotMarks[i] = mark;
         }
         updateMarks();
+        // The whole empty lower part of the dock is the app grid button,
+        // so a slightly missed tap never falls through to the map.
+        FrameLayout appsArea = new FrameLayout(this);
         FrameLayout apps = new FrameLayout(this);
         GradientDrawable ab = Ui.oval(0x24FFFFFF);
         ab.setStroke(Math.max(1, Ui.px(1)), 0x2EFFFFFF);
         apps.setBackground(ab);
         apps.addView(Ui.glyph(this, "apps", 0xFFFFFFFF, 50, 22), Ui.fill());
-        apps.setOnClickListener(new View.OnClickListener() {
+        FrameLayout.LayoutParams alp = new FrameLayout.LayoutParams(Ui.px(50), Ui.px(50),
+                Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+        alp.bottomMargin = Ui.px(14);
+        appsArea.addView(apps, alp);
+        appsArea.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 startActivity(new Intent(MainActivity.this, AppDrawerActivity.class));
             }
         });
-        apps.setOnLongClickListener(new View.OnLongClickListener() {
+        appsArea.setOnLongClickListener(new View.OnLongClickListener() {
             @Override
             public boolean onLongClick(View v) {
                 startActivity(new Intent(MainActivity.this, SettingsActivity.class));
                 return true;
             }
         });
-        Ui.pressable(apps);
-        dock.addView(apps, Ui.at(15, 536 - 14 - 50, 50, 50));
+        Ui.pressable(appsArea);
+        float areaTop = 14 + Prefs.SLOTS * 70;
+        dock.addView(appsArea, Ui.at(0, areaTop, 80, 536 - areaTop));
     }
 
     private void buildGlassNav() {
@@ -428,6 +436,12 @@ public class MainActivity extends Activity implements MediaHub.Listener, NotifLi
         pillText.setText(navLabel == null ? "Tap the map to navigate" : "Tap the map to open " + navLabel);
         pr.addView(pillText, Ui.margins(Ui.ll(Ui.WRAP, Ui.WRAP), 10, 0, 0, 0));
         pl.addView(pr, new FrameLayout.LayoutParams(Ui.WRAP, Ui.WRAP));
+        pl.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                openCardApp(Prefs.navPkg(MainActivity.this));
+            }
+        });
         stage.addView(pl, Ui.at(108, 14, Ui.WRAP, Ui.WRAP));
         pill = pl;
 
