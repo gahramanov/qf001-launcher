@@ -1,0 +1,261 @@
+package com.gladius.carlauncher;
+
+import android.content.Context;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.graphics.Canvas;
+import android.graphics.Paint;
+import android.graphics.Path;
+import android.graphics.Rect;
+import android.os.SystemClock;
+import android.util.LruCache;
+import android.view.View;
+
+import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.InputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+/**
+ * North-up street map with the car position.
+ * Tiles: CARTO "Dark Matter", map data (c) OpenStreetMap contributors.
+ * Tiles are cached on disk, so areas you have driven work without internet.
+ */
+final class TileMapView extends View {
+    private static final String[] SUB = {"a", "b", "c", "d"};
+    private static final String UA = "CarLauncher/1.0 (Android head unit)";
+    private static final ExecutorService POOL = Executors.newFixedThreadPool(4);
+    private static final LruCache<String, Bitmap> MEM = new LruCache<String, Bitmap>(
+            (int) Math.min(Runtime.getRuntime().maxMemory() / 8, 48L * 1024 * 1024)) {
+        @Override
+        protected int sizeOf(String key, Bitmap b) {
+            return b.getByteCount();
+        }
+    };
+    private static final Set<String> PENDING = Collections.synchronizedSet(new HashSet<String>());
+    private static final Map<String, Long> FAILED = Collections.synchronizedMap(new HashMap<String, Long>());
+    private static boolean cleaned;
+
+    private final File dir;
+    private final float scale;
+    private double lat = 52.2297, lon = 21.0122;
+    private float bearing;
+    private boolean fix;
+    private boolean hasBearing;
+    private int zoom = 16;
+    private int accent = Prefs.DEFAULT_ACCENT;
+
+    private final Paint bmp = new Paint(Paint.FILTER_BITMAP_FLAG);
+    private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint txt = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Rect dst = new Rect();
+    private final Path arrow = new Path();
+
+    TileMapView(Context c) {
+        super(c);
+        scale = Ui.s;
+        dir = new File(c.getCacheDir(), "tiles");
+        if (!dir.exists()) dir.mkdirs();
+        txt.setColor(0x99FFFFFF);
+        txt.setTextAlign(Paint.Align.CENTER);
+        if (!cleaned) {
+            cleaned = true;
+            POOL.execute(new Runnable() {
+                @Override
+                public void run() {
+                    trimDisk();
+                }
+            });
+        }
+    }
+
+    void setAccent(int a) {
+        accent = a;
+        invalidate();
+    }
+
+    void setLocation(double lat, double lon, float bearing, boolean hasBearing) {
+        this.lat = lat;
+        this.lon = lon;
+        this.bearing = bearing;
+        this.hasBearing = hasBearing;
+        this.fix = true;
+        invalidate();
+    }
+
+    void setZoom(int z) {
+        zoom = Math.max(3, Math.min(18, z));
+        invalidate();
+    }
+
+    private int tileSize() {
+        return Math.max(128, Math.round(256 * scale));
+    }
+
+    private boolean retina() {
+        return tileSize() > 320;
+    }
+
+    @Override
+    protected void onDraw(Canvas c) {
+        int w = getWidth(), h = getHeight();
+        c.drawColor(0xFF14171C);
+        int ts = tileSize();
+        double n = Math.pow(2, zoom);
+        double wx = (lon + 180.0) / 360.0 * n * ts;
+        double latR = Math.toRadians(lat);
+        double wy = (1.0 - Math.log(Math.tan(latR) + 1.0 / Math.cos(latR)) / Math.PI) / 2.0 * n * ts;
+        float cx = w / 2f, cy = h * 0.6f;
+        double left = wx - cx, top = wy - cy;
+        int tx0 = (int) Math.floor(left / ts), ty0 = (int) Math.floor(top / ts);
+        int tx1 = (int) Math.floor((left + w) / ts), ty1 = (int) Math.floor((top + h) / ts);
+        int max = (int) n;
+        for (int ty = ty0; ty <= ty1; ty++) {
+            if (ty < 0 || ty >= max) continue;
+            for (int tx = tx0; tx <= tx1; tx++) {
+                int x = ((tx % max) + max) % max;
+                String key = zoom + "/" + x + "/" + ty + (retina() ? "@2x" : "");
+                Bitmap b = MEM.get(key);
+                int dl = (int) Math.round(tx * (double) ts - left);
+                int dt = (int) Math.round(ty * (double) ts - top);
+                if (b != null) {
+                    dst.set(dl, dt, dl + ts, dt + ts);
+                    c.drawBitmap(b, null, dst, bmp);
+                } else {
+                    request(zoom, x, ty, key);
+                }
+            }
+        }
+        drawMarker(c, cx, cy);
+        txt.setTextSize(Math.max(8f, 9f * scale));
+        c.drawText("© OpenStreetMap contributors © CARTO", w / 2f, h - 4f * scale, txt);
+    }
+
+    private void drawMarker(Canvas c, float cx, float cy) {
+        float s = scale;
+        p.setStyle(Paint.Style.FILL);
+        p.setColor(Ui.alpha(accent, 0x2A));
+        c.drawCircle(cx, cy, 34 * s, p);
+        p.setColor(0xFFFFFFFF);
+        c.drawCircle(cx, cy, 16 * s, p);
+        p.setStyle(Paint.Style.STROKE);
+        p.setStrokeWidth(2 * s);
+        p.setColor(0x55000000);
+        c.drawCircle(cx, cy, 16 * s, p);
+        p.setStyle(Paint.Style.FILL);
+        if (!fix) {
+            p.setColor(0xFF8E8E93);
+            c.drawCircle(cx, cy, 7 * s, p);
+            return;
+        }
+        if (!hasBearing) {
+            p.setColor(accent);
+            c.drawCircle(cx, cy, 7 * s, p);
+            return;
+        }
+        arrow.reset();
+        arrow.moveTo(0, -11 * s);
+        arrow.lineTo(9 * s, 10 * s);
+        arrow.lineTo(0, 5 * s);
+        arrow.lineTo(-9 * s, 10 * s);
+        arrow.close();
+        int save = c.save();
+        c.translate(cx, cy);
+        c.rotate(bearing);
+        p.setColor(accent);
+        c.drawPath(arrow, p);
+        c.restoreToCount(save);
+    }
+
+    private void request(final int z, final int x, final int y, final String key) {
+        if (PENDING.contains(key)) return;
+        Long f = FAILED.get(key);
+        if (f != null && SystemClock.elapsedRealtime() - f < 15000) return;
+        PENDING.add(key);
+        final boolean r2x = retina();
+        POOL.execute(new Runnable() {
+            @Override
+            public void run() {
+                Bitmap b = null;
+                File file = new File(dir, z + "_" + x + "_" + y + (r2x ? "@2x" : "") + ".png");
+                try {
+                    if (file.exists()) b = BitmapFactory.decodeFile(file.getAbsolutePath());
+                    if (b == null) {
+                        String url = "https://" + SUB[(x + y) % SUB.length] + ".basemaps.cartocdn.com/dark_all/"
+                                + z + "/" + x + "/" + y + (r2x ? "@2x" : "") + ".png";
+                        byte[] data = download(url);
+                        if (data != null) {
+                            b = BitmapFactory.decodeByteArray(data, 0, data.length);
+                            if (b != null) write(file, data);
+                        }
+                    }
+                } catch (Throwable t) {
+                    b = null;
+                }
+                if (b != null) {
+                    MEM.put(key, b);
+                    FAILED.remove(key);
+                } else {
+                    FAILED.put(key, SystemClock.elapsedRealtime());
+                }
+                PENDING.remove(key);
+                postInvalidate();
+            }
+        });
+    }
+
+    private static byte[] download(String u) {
+        HttpURLConnection con = null;
+        try {
+            con = (HttpURLConnection) new URL(u).openConnection();
+            con.setConnectTimeout(8000);
+            con.setReadTimeout(10000);
+            con.setRequestProperty("User-Agent", UA);
+            if (con.getResponseCode() != 200) return null;
+            InputStream in = con.getInputStream();
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            byte[] buf = new byte[16384];
+            int r;
+            while ((r = in.read(buf)) > 0) out.write(buf, 0, r);
+            in.close();
+            return out.toByteArray();
+        } catch (Exception e) {
+            return null;
+        } finally {
+            if (con != null) con.disconnect();
+        }
+    }
+
+    private static void write(File f, byte[] data) {
+        try {
+            FileOutputStream o = new FileOutputStream(f);
+            o.write(data);
+            o.close();
+        } catch (Exception ignored) {
+        }
+    }
+
+    /** Keeps the disk cache under about 6000 tiles. */
+    private void trimDisk() {
+        File[] files = dir.listFiles();
+        if (files == null || files.length < 6000) return;
+        Arrays.sort(files, new Comparator<File>() {
+            @Override
+            public int compare(File a, File b) {
+                return Long.compare(a.lastModified(), b.lastModified());
+            }
+        });
+        for (int i = 0; i < files.length / 2; i++) files[i].delete();
+    }
+}

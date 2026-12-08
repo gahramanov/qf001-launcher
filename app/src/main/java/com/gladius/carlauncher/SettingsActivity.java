@@ -1,0 +1,353 @@
+package com.gladius.carlauncher;
+
+import android.Manifest;
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.graphics.drawable.Drawable;
+import android.os.Build;
+import android.os.Bundle;
+import android.provider.Settings;
+import android.view.Gravity;
+import android.view.View;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
+import android.widget.Toast;
+
+/** Launcher settings: sidebar buttons, accent colour, card apps, permissions. */
+public class SettingsActivity extends Activity {
+
+    private static final int REQ_LOCATION = 11;
+
+    private LinearLayout slotsBox, accentBox, cardsBox, permsBox;
+
+    @Override
+    protected void onCreate(Bundle b) {
+        super.onCreate(b);
+        Ui.initFonts();
+        Ui.scaleFromDisplay(this);
+        Ui.darkWindow(this);
+
+        LinearLayout root = Ui.col(this);
+        root.setBackground(Ui.screenBg());
+        Ui.pad(root, 16, 12, 16, 0);
+        setContentView(root);
+
+        root.addView(Header.make(this, "Launcher settings", "Set as home app", new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                openHomeSettings(SettingsActivity.this);
+            }
+        }), Ui.ll(Ui.MATCH, 60));
+
+        LinearLayout body = Ui.row(this);
+        body.setGravity(Gravity.TOP);
+        root.addView(body, Ui.margins(Ui.ll(Ui.MATCH, 0, 1), 0, 8, 0, 0));
+
+        ScrollView left = new ScrollView(this);
+        LinearLayout lcol = Ui.col(this);
+        left.addView(lcol);
+        body.addView(left, Ui.margins(Ui.ll(0, Ui.MATCH, 1), 0, 0, 6, 0));
+
+        ScrollView right = new ScrollView(this);
+        LinearLayout rcol = Ui.col(this);
+        right.addView(rcol);
+        body.addView(right, Ui.margins(Ui.ll(0, Ui.MATCH, 1), 6, 0, 0, 0));
+
+        LinearLayout slots = Header.card(this, "SIDEBAR BUTTONS");
+        slotsBox = Ui.col(this);
+        slots.addView(slotsBox);
+        TextView hint = Ui.text(this, 12, 0xFF7F7F86, Ui.regular);
+        hint.setSingleLine(false);
+        hint.setText("Edit picks the app, the icon style, the background colour and the icon colour. "
+                + "You can also long-press a sidebar button on the home screen. "
+                + "Long-press the app grid button to open these settings.");
+        slots.addView(hint, Ui.margins(Ui.ll(Ui.MATCH, Ui.WRAP), 6, 10, 6, 4));
+        lcol.addView(slots, Header.cardLp());
+
+        LinearLayout acc = Header.card(this, "ACCENT COLOUR");
+        accentBox = Ui.row(this);
+        acc.addView(accentBox);
+        rcol.addView(acc, Header.cardLp());
+
+        LinearLayout cards = Header.card(this, "CARDS");
+        cardsBox = Ui.col(this);
+        cards.addView(cardsBox);
+        rcol.addView(cards, Header.cardLp());
+
+        LinearLayout perms = Header.card(this, "PERMISSIONS");
+        permsBox = Ui.col(this);
+        perms.addView(permsBox);
+        rcol.addView(perms, Header.cardLp());
+
+        LinearLayout unit = Header.card(this, "HEAD UNIT");
+        unit.addView(actionRow("Make the QF system use this launcher", "Apply", new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                applyQfLauncher();
+            }
+        }));
+        unit.addView(Header.divider(this));
+        unit.addView(actionRow("Android default home app", "Open", new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                openHomeSettings(SettingsActivity.this);
+            }
+        }));
+        rcol.addView(unit, Header.cardLp());
+
+        LinearLayout about = Header.card(this, "ABOUT");
+        about.addView(infoText("Car Launcher " + version()));
+        about.addView(infoText("Subhan Gahramanov (Gladius Agency)"));
+        about.addView(infoText("Map tiles © CARTO, map data © OpenStreetMap contributors"));
+        rcol.addView(about, Header.cardLp());
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        refresh();
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int code, String[] perms, int[] res) {
+        super.onRequestPermissionsResult(code, perms, res);
+        refresh();
+    }
+
+    private void refresh() {
+        fillSlots();
+        fillAccent();
+        fillCards();
+        fillPerms();
+    }
+
+    // ---------------------------------------------------------------- sections
+
+    private void fillSlots() {
+        slotsBox.removeAllViews();
+        for (int i = 0; i < Prefs.SLOTS; i++) {
+            final int slot = i;
+            LinearLayout r = Ui.row(this);
+            Ui.pad(r, 6, 10, 4, 10);
+            TextView num = Ui.text(this, 12, 0xFFBFBFC4, Ui.bold);
+            num.setText(String.valueOf(i + 1));
+            num.setGravity(Gravity.CENTER);
+            num.setBackground(Ui.oval(0xFF2A2D34));
+            r.addView(num, Ui.ll(24, 24));
+            SidebarButtonView sv = new SidebarButtonView(this);
+            sv.bindSlot(i);
+            sv.setClickable(false);
+            r.addView(sv, Ui.margins(Ui.ll(46, 46), 12, 0, 0, 0));
+            LinearLayout nm = Ui.col(this);
+            TextView n1 = Ui.text(this, 16, Ui.TEXT, Ui.semibold);
+            TextView n2 = Ui.text(this, 12, 0xFF7F7F86, Ui.regular);
+            String pkg = Prefs.slotPkg(this, i);
+            String lab = Apps.label(this, pkg);
+            if (pkg == null) {
+                n1.setText("Empty");
+                n2.setText("Tap Edit to choose an app");
+            } else {
+                n1.setText(lab != null ? lab : pkg);
+                n2.setText(Prefs.STYLE_CUSTOM.equals(Prefs.slotStyle(this, i)) ? "Custom tile" : "App icon");
+            }
+            nm.addView(n1);
+            nm.addView(n2, Ui.margins(Ui.ll(Ui.WRAP, Ui.WRAP), 0, 4, 0, 0));
+            r.addView(nm, Ui.margins(Ui.ll(0, Ui.WRAP, 1), 12, 0, 8, 0));
+            View.OnClickListener edit = new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    Intent it = new Intent(SettingsActivity.this, ButtonEditorActivity.class);
+                    it.putExtra("slot", slot);
+                    startActivity(it);
+                }
+            };
+            r.addView(Header.smallButton(this, "Edit", edit));
+            r.setOnClickListener(edit);
+            if (i > 0) slotsBox.addView(Header.divider(this));
+            slotsBox.addView(r);
+        }
+    }
+
+    private void fillAccent() {
+        accentBox.removeAllViews();
+        int cur = Prefs.accent(this);
+        for (final int c : Prefs.ACCENTS) {
+            SwatchView s = new SwatchView(this, c);
+            s.setChosen(c == cur);
+            s.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    Prefs.setAccent(SettingsActivity.this, c);
+                    recreate();
+                }
+            });
+            accentBox.addView(s, Ui.margins(Ui.ll(40, 40), 0, 0, 10, 4));
+        }
+    }
+
+    private void fillCards() {
+        cardsBox.removeAllViews();
+        cardsBox.addView(cardRow("nav", "Map card opens", "nav_pkg", Prefs.navPkg(this)));
+        cardsBox.addView(Header.divider(this));
+        cardsBox.addView(cardRow("music", "Music card prefers", "music_pkg", Prefs.musicPkg(this)));
+        cardsBox.addView(Header.divider(this));
+        cardsBox.addView(cardRow("radio", "Radio card opens", "radio_pkg", Prefs.radioPkg(this)));
+    }
+
+    private View cardRow(String glyph, final String title, final String key, String pkg) {
+        LinearLayout r = Ui.row(this);
+        Ui.pad(r, 4, 10, 4, 10);
+        ImageView ic = new ImageView(this);
+        Drawable d = Apps.icon(this, pkg, null);
+        if (d != null) {
+            ic.setImageDrawable(d);
+        } else {
+            ic.setImageDrawable(new GlyphDrawable(glyph, Prefs.accent(this)));
+            int p = Ui.px(7);
+            ic.setPadding(p, p, p, p);
+            ic.setBackground(Ui.round(0xFF24272E, 10));
+        }
+        r.addView(ic, Ui.ll(36, 36));
+        TextView t = Ui.text(this, 15, 0xFFE2E2E6, Ui.medium);
+        t.setText(title);
+        r.addView(t, Ui.margins(Ui.ll(0, Ui.WRAP, 1), 12, 0, 8, 0));
+        String lab = Apps.label(this, pkg);
+        TextView v = Ui.text(this, 14, 0xFFB5B5BB, Ui.semibold);
+        v.setText(lab != null ? lab : (pkg == null || pkg.length() == 0 ? "Not set" : pkg));
+        v.setMaxWidth(Ui.px(160));
+        r.addView(v);
+        r.addView(Ui.glyph(this, "chev", 0xFFB5B5BB, 20, 16), Ui.ll(20, 20));
+        r.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View view) {
+                AppPicker.show(SettingsActivity.this, title, true, new AppPicker.Callback() {
+                    @Override
+                    public void onPicked(Apps.AppEntry app) {
+                        Prefs.setCardApp(SettingsActivity.this, key, app == null ? null : app.pkg);
+                        refresh();
+                    }
+                });
+            }
+        });
+        Ui.pressable(r);
+        return r;
+    }
+
+    private void fillPerms() {
+        permsBox.removeAllViews();
+        boolean loc = checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED;
+        permsBox.addView(permRow("Location (map and speed)", loc, new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                if (shouldShowRequestPermissionRationale(Manifest.permission.ACCESS_FINE_LOCATION)
+                        || !Prefs.sp(SettingsActivity.this).getBoolean("asked_location", false)) {
+                    Prefs.sp(SettingsActivity.this).edit().putBoolean("asked_location", true).apply();
+                    requestPermissions(new String[]{Manifest.permission.ACCESS_FINE_LOCATION,
+                            Manifest.permission.ACCESS_COARSE_LOCATION}, REQ_LOCATION);
+                } else {
+                    Apps.openAppInfo(SettingsActivity.this, getPackageName());
+                }
+            }
+        }));
+        permsBox.addView(Header.divider(this));
+        permsBox.addView(permRow("Music and navigation info", NotifListener.isEnabled(this), new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                openNotificationAccess(SettingsActivity.this);
+            }
+        }));
+    }
+
+    private View permRow(String title, boolean ok, View.OnClickListener allow) {
+        LinearLayout r = Ui.row(this);
+        Ui.pad(r, 4, 10, 4, 10);
+        TextView t = Ui.text(this, 15, 0xFFE2E2E6, Ui.medium);
+        t.setText(title);
+        r.addView(t, Ui.ll(0, Ui.WRAP, 1));
+        if (ok) {
+            r.addView(Ui.glyph(this, "check", 0xFF30D158, 18, 16), Ui.ll(18, 18));
+            TextView s = Ui.text(this, 13, 0xFF30D158, Ui.bold);
+            s.setText("Allowed");
+            r.addView(s, Ui.margins(Ui.ll(Ui.WRAP, Ui.WRAP), 6, 0, 0, 0));
+        } else {
+            r.addView(Header.smallButton(this, "Allow", allow));
+        }
+        return r;
+    }
+
+    private View actionRow(String title, String button, View.OnClickListener l) {
+        LinearLayout r = Ui.row(this);
+        Ui.pad(r, 4, 10, 4, 10);
+        TextView t = Ui.text(this, 15, 0xFFE2E2E6, Ui.medium);
+        t.setText(title);
+        r.addView(t, Ui.margins(Ui.ll(0, Ui.WRAP, 1), 0, 0, 8, 0));
+        r.addView(Header.smallButton(this, button, l));
+        return r;
+    }
+
+    private TextView infoText(String s) {
+        TextView t = Ui.text(this, 13, 0xFFA8A8AE, Ui.regular);
+        t.setSingleLine(false);
+        t.setText(s);
+        Ui.pad(t, 4, 4, 4, 4);
+        return t;
+    }
+
+    private String version() {
+        try {
+            return getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+        } catch (Exception e) {
+            return "";
+        }
+    }
+
+    // ----------------------------------------------------------------- helpers
+
+    private void applyQfLauncher() {
+        Intent i = new Intent("com.qf.action.SET_LAUNCHER");
+        i.putExtra("packageName", getPackageName());
+        i.addFlags(0x01000000); // include manifest receivers of system apps
+        try {
+            sendBroadcast(i);
+            Toast.makeText(this, "Sent. Press Home to check. If the old launcher still opens, "
+                    + "use Set as home app.", Toast.LENGTH_LONG).show();
+        } catch (Exception e) {
+            Toast.makeText(this, "The unit did not accept it. Use Set as home app.", Toast.LENGTH_LONG).show();
+        }
+    }
+
+    static void openHomeSettings(Activity a) {
+        if (tryStart(a, new Intent(Settings.ACTION_HOME_SETTINGS))) return;
+        tryStart(a, new Intent(Settings.ACTION_SETTINGS));
+    }
+
+    static void openNotificationAccess(Activity a) {
+        if (Build.VERSION.SDK_INT >= 30) {
+            Intent i = new Intent(Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS);
+            i.putExtra(Settings.EXTRA_NOTIFICATION_LISTENER_COMPONENT_NAME,
+                    NotifListener.component(a).flattenToString());
+            if (tryStart(a, i)) return;
+        }
+        if (tryStart(a, new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))) return;
+        new AlertDialog.Builder(a, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                .setTitle("Allow music and navigation info")
+                .setMessage("This unit hides the screen for this permission. Connect with ADB and run:\n\n"
+                        + "adb shell cmd notification allow_listener "
+                        + NotifListener.component(a).flattenToString())
+                .setPositiveButton("OK", null)
+                .show();
+    }
+
+    private static boolean tryStart(Activity a, Intent i) {
+        try {
+            a.startActivity(i);
+            return true;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+}
