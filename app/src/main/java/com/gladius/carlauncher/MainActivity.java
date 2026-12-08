@@ -192,6 +192,7 @@ public class MainActivity extends Activity implements MediaHub.Listener, NotifLi
         h.removeCallbacks(tick);
         h.post(tick);
         updateMarks();
+        Updater.maybeAutoCheck(this);
     }
 
     @Override

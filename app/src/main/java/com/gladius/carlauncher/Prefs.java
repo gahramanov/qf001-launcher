@@ -211,6 +211,16 @@ final class Prefs {
         bump(c);
     }
 
+    // ---- updates ----
+
+    static boolean autoUpdate(Context c) {
+        return sp(c).getBoolean("auto_update", true);
+    }
+
+    static void setAutoUpdate(Context c, boolean on) {
+        sp(c).edit().putBoolean("auto_update", on).apply();
+    }
+
     // ---- map ----
 
     static String mapStyle(Context c) {

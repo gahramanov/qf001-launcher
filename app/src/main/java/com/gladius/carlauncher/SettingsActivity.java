@@ -3,15 +3,18 @@ package com.gladius.carlauncher;
 import android.Manifest;
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.content.ComponentName;
 import android.content.DialogInterface;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.content.pm.ResolveInfo;
 import android.location.GnssStatus;
 import android.location.Location;
 import android.location.LocationListener;
 import android.location.LocationManager;
 import android.graphics.drawable.Drawable;
 import android.os.Build;
+import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -26,6 +29,8 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Locale;
 
 /** Launcher settings: sidebar buttons, accent colour, card apps, permissions. */
@@ -33,7 +38,7 @@ public class SettingsActivity extends Activity {
 
     private static final int REQ_LOCATION = 11;
 
-    private LinearLayout slotsBox, accentBox, cardsBox, mapBox, permsBox, layoutBox;
+    private LinearLayout slotsBox, accentBox, cardsBox, mapBox, permsBox, layoutBox, updatesBox;
 
     private static final String[] MAP_STYLES = {
             TileMapView.STYLE_OSM_DARK, TileMapView.STYLE_OSM, TileMapView.STYLE_CARTO};
@@ -114,6 +119,27 @@ public class SettingsActivity extends Activity {
         perms.addView(permsBox);
         rcol.addView(perms, Header.cardLp());
 
+        LinearLayout upd = Header.card(this, "UPDATES");
+        updatesBox = Ui.col(this);
+        upd.addView(updatesBox);
+        rcol.addView(upd, Header.cardLp());
+
+        LinearLayout back = Header.card(this, "SWITCH BACK");
+        back.addView(actionRow("Bring back the stock launcher", "Switch", new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                switchBack(false);
+            }
+        }));
+        back.addView(Header.divider(this));
+        back.addView(actionRow("Bring it back and uninstall Car Launcher", "Remove", new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                switchBack(true);
+            }
+        }));
+        rcol.addView(back, Header.cardLp());
+
         LinearLayout unit = Header.card(this, "HEAD UNIT");
         unit.addView(actionRow("Make the QF system use this launcher", "Apply", new View.OnClickListener() {
             @Override
@@ -156,6 +182,7 @@ public class SettingsActivity extends Activity {
         fillCards();
         fillMap();
         fillPerms();
+        fillUpdates();
     }
 
     private void fillMap() {
@@ -241,9 +268,11 @@ public class SettingsActivity extends Activity {
         TextView v = Ui.text(this, 14, 0xFFB5B5BB, Ui.semibold);
         v.setText(value);
         r.addView(v);
-        r.addView(Ui.glyph(this, "chev", 0xFFB5B5BB, 20, 16), Ui.ll(20, 20));
-        r.setOnClickListener(l);
-        Ui.pressable(r);
+        if (l != null) {
+            r.addView(Ui.glyph(this, "chev", 0xFFB5B5BB, 20, 16), Ui.ll(20, 20));
+            r.setOnClickListener(l);
+            Ui.pressable(r);
+        }
         return r;
     }
 
@@ -532,6 +561,129 @@ public class SettingsActivity extends Activity {
     private static void line(StringBuilder b, String k, String v) {
         if (b.length() > 0) b.append((char) 10);
         b.append(k).append(": ").append(v);
+    }
+
+    private void fillUpdates() {
+        updatesBox.removeAllViews();
+        updatesBox.addView(valueRow("Installed", "Build " + Updater.installedBuild(this), null));
+        updatesBox.addView(Header.divider(this));
+        final boolean auto = Prefs.autoUpdate(this);
+        updatesBox.addView(valueRow("Update automatically", auto ? "On" : "Off", new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                Prefs.setAutoUpdate(SettingsActivity.this, !auto);
+                refresh();
+            }
+        }));
+        updatesBox.addView(Header.divider(this));
+        updatesBox.addView(permRow("Allow installing updates", Updater.canInstall(this), new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                try {
+                    startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                            Uri.parse("package:" + getPackageName())));
+                } catch (Exception e) {
+                    Apps.openAppInfo(SettingsActivity.this, getPackageName());
+                }
+            }
+        }));
+        updatesBox.addView(Header.divider(this));
+        updatesBox.addView(actionRow("Check for a new build now", "Check", new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                Toast.makeText(SettingsActivity.this, "Checking for updates...", Toast.LENGTH_SHORT).show();
+                Updater.check(SettingsActivity.this, true, new Updater.Callback() {
+                    @Override
+                    public void onResult(String message) {
+                        Toast.makeText(SettingsActivity.this, message, Toast.LENGTH_LONG).show();
+                    }
+                });
+            }
+        }));
+    }
+
+    /** Other home apps on the unit, for example the stock launchers. */
+    private List<ResolveInfo> otherLaunchers() {
+        Intent home = new Intent(Intent.ACTION_MAIN);
+        home.addCategory(Intent.CATEGORY_HOME);
+        List<ResolveInfo> all = getPackageManager().queryIntentActivities(home, 0);
+        List<ResolveInfo> out = new ArrayList<>();
+        for (ResolveInfo ri : all) {
+            if (ri.activityInfo == null) continue;
+            String p = ri.activityInfo.packageName;
+            if (p.equals(getPackageName()) || p.equals("com.android.settings")) continue;
+            out.add(ri);
+        }
+        return out;
+    }
+
+    /** Hands the home screen back to a stock launcher; optionally asks to uninstall this app. */
+    private void switchBack(final boolean uninstall) {
+        final List<ResolveInfo> homes = otherLaunchers();
+        if (homes.isEmpty()) {
+            Toast.makeText(this, "No other launcher found on this unit.", Toast.LENGTH_LONG).show();
+            if (uninstall) askUninstall();
+            return;
+        }
+        if (homes.size() == 1) {
+            useLauncher(homes.get(0), uninstall);
+            return;
+        }
+        String[] names = new String[homes.size()];
+        for (int i = 0; i < homes.size(); i++) {
+            CharSequence l = homes.get(i).loadLabel(getPackageManager());
+            names[i] = l != null ? l.toString() : homes.get(i).activityInfo.packageName;
+        }
+        new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                .setTitle("Which launcher should come back?")
+                .setItems(names, new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface d, int which) {
+                        useLauncher(homes.get(which), uninstall);
+                    }
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    private void useLauncher(ResolveInfo ri, boolean uninstall) {
+        String pkg = ri.activityInfo.packageName;
+        // Forget "Always" for Car Launcher, so Android stops opening it on Home.
+        try {
+            getPackageManager().clearPackagePreferredActivities(getPackageName());
+        } catch (Exception ignored) {
+        }
+        // QF units keep their own launcher setting: point it at the stock launcher.
+        Intent qf = new Intent("com.qf.action.SET_LAUNCHER");
+        qf.putExtra("packageName", pkg);
+        qf.addFlags(0x01000000);
+        try {
+            sendBroadcast(qf);
+        } catch (Exception ignored) {
+        }
+        if (uninstall) {
+            askUninstall();
+            return;
+        }
+        Intent home = new Intent(Intent.ACTION_MAIN);
+        home.addCategory(Intent.CATEGORY_HOME);
+        home.setComponent(new ComponentName(pkg, ri.activityInfo.name));
+        home.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        try {
+            startActivity(home);
+        } catch (Exception e) {
+            Toast.makeText(this, "Couldn't open that launcher.", Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private void askUninstall() {
+        Intent del = new Intent(Intent.ACTION_DELETE, Uri.parse("package:" + getPackageName()));
+        del.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        try {
+            startActivity(del);
+        } catch (Exception e) {
+            Apps.openAppInfo(this, getPackageName());
+        }
     }
 
     private View permRow(String title, boolean ok, View.OnClickListener allow) {
