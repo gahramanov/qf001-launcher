@@ -7,6 +7,7 @@ import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.Rect;
 import android.os.SystemClock;
+import android.view.Choreographer;
 import android.view.View;
 import android.widget.FrameLayout;
 
@@ -43,6 +44,21 @@ final class VectorMapView extends FrameLayout implements CarMap {
     private boolean hasBearing;
     private boolean fix;
     private Runnable click;
+
+    // What the camera shows right now. It glides towards each new GPS fix at a steady
+    // pace, so the map moves smoothly between fixes instead of jumping once a second.
+    private double dLat = lat, dLon = lon;
+    private float dBearing;
+    private double fromLat, fromLon;
+    private long animStart, animDur, lastFixAt, lastFrameAt;
+    private boolean active, looping;
+    private final Choreographer.FrameCallback frame = new Choreographer.FrameCallback() {
+        @Override
+        public void doFrame(long frameTimeNanos) {
+            looping = false;
+            step();
+        }
+    };
 
     private Bitmap snapshot;
     private long lastSnap;
@@ -86,7 +102,7 @@ final class VectorMapView extends FrameLayout implements CarMap {
                 m.setStyle(new Style.Builder().fromUri(STYLE_URL), new Style.OnStyleLoaded() {
                     @Override
                     public void onStyleLoaded(Style style) {
-                        moveCamera(false);
+                        moveCamera();
                         requestSnap();
                     }
                 });
@@ -103,7 +119,7 @@ final class VectorMapView extends FrameLayout implements CarMap {
                         requestSnap();
                     }
                 });
-                moveCamera(false);
+                moveCamera();
             }
         });
         mapView.addOnDidFinishRenderingMapListener(new MapView.OnDidFinishRenderingMapListener() {
@@ -129,14 +145,73 @@ final class VectorMapView extends FrameLayout implements CarMap {
 
     @Override
     public void setLocation(double lat, double lon, float bearing, boolean hasBearing) {
-        boolean first = !fix;
+        long now = SystemClock.uptimeMillis();
+        boolean jump = !fix || metres(dLat, dLon, lat, lon) > 300;
         this.lat = lat;
         this.lon = lon;
-        this.bearing = bearing;
+        this.bearing = norm(bearing);
         this.hasBearing = hasBearing;
         this.fix = true;
         marker.invalidate();
-        moveCamera(!first);
+        if (jump) {
+            // First fix, or a big jump: go straight there.
+            dLat = lat;
+            dLon = lon;
+            dBearing = this.bearing;
+            animDur = 0;
+            lastFixAt = now;
+            moveCamera();
+            return;
+        }
+        long gap = lastFixAt == 0 ? 1000 : now - lastFixAt;
+        lastFixAt = now;
+        fromLat = dLat;
+        fromLon = dLon;
+        animStart = now;
+        // A steady glide that lasts a little longer than the gap between fixes,
+        // so the next fix arrives while the car is still moving: no stop-and-go.
+        animDur = Math.max(200, Math.min(2000, Math.round(gap * 1.1)));
+        loop();
+    }
+
+    private void loop() {
+        if (!active || looping) return;
+        looping = true;
+        Choreographer.getInstance().postFrameCallback(frame);
+    }
+
+    private void step() {
+        long now = SystemClock.uptimeMillis();
+        float dt = lastFrameAt == 0 ? 0.016f : Math.min(0.1f, (now - lastFrameAt) / 1000f);
+        lastFrameAt = now;
+        float t = animDur <= 0 ? 1f : Math.min(1f, (now - animStart) / (float) animDur);
+        dLat = fromLat + (lat - fromLat) * t;
+        dLon = fromLon + (lon - fromLon) * t;
+        if (t >= 1f) {
+            dLat = lat;
+            dLon = lon;
+        }
+        // Turn smoothly, the short way round.
+        float diff = turn(dBearing, bearing);
+        dBearing = Math.abs(diff) < 0.15f ? bearing : norm(dBearing + diff * (1f - (float) Math.exp(-dt / 0.45f)));
+        moveCamera();
+        if (t < 1f || dBearing != bearing) loop();
+        else lastFrameAt = 0;
+    }
+
+    private static float norm(float b) {
+        return ((b % 360f) + 360f) % 360f;
+    }
+
+    /** Signed smallest turn from a to b, in degrees (-180..180). */
+    private static float turn(float a, float b) {
+        return ((norm(b) - norm(a) + 540f) % 360f) - 180f;
+    }
+
+    private static double metres(double lat1, double lon1, double lat2, double lon2) {
+        double k = Math.cos(Math.toRadians((lat1 + lat2) / 2));
+        double dy = (lat2 - lat1) * 111320.0, dx = (lon2 - lon1) * 111320.0 * k;
+        return Math.sqrt(dx * dx + dy * dy);
     }
 
     @Override
@@ -144,7 +219,7 @@ final class VectorMapView extends FrameLayout implements CarMap {
         anchorX = fx;
         anchorY = fy;
         marker.invalidate();
-        moveCamera(false);
+        moveCamera();
     }
 
     @Override
@@ -181,10 +256,22 @@ final class VectorMapView extends FrameLayout implements CarMap {
     @Override
     public void onResume() {
         mapView.onResume();
+        active = true;
+        lastFrameAt = 0;
+        loop();
     }
 
     @Override
     public void onPause() {
+        active = false;
+        looping = false;
+        Choreographer.getInstance().removeFrameCallback(frame);
+        // Land on the latest fix so nothing is left half-way.
+        dLat = lat;
+        dLon = lon;
+        dBearing = bearing;
+        animDur = 0;
+        moveCamera();
         mapView.onPause();
     }
 
@@ -195,6 +282,8 @@ final class VectorMapView extends FrameLayout implements CarMap {
 
     @Override
     public void onDestroy() {
+        active = false;
+        Choreographer.getInstance().removeFrameCallback(frame);
         removeCallbacks(snapNow);
         mapView.onDestroy();
     }
@@ -209,10 +298,10 @@ final class VectorMapView extends FrameLayout implements CarMap {
     @Override
     protected void onSizeChanged(int w, int h, int oldw, int oldh) {
         super.onSizeChanged(w, h, oldw, oldh);
-        moveCamera(false);
+        moveCamera();
     }
 
-    private void moveCamera(boolean animate) {
+    private void moveCamera() {
         MapLibreMap m = map;
         int w = getWidth(), h = getHeight();
         if (m == null || w == 0 || h == 0) return;
@@ -220,18 +309,14 @@ final class VectorMapView extends FrameLayout implements CarMap {
         double left = Math.max(0, 2 * ax - w), right = Math.max(0, w - 2 * ax);
         double top = Math.max(0, 2 * ay - h), bottom = Math.max(0, h - 2 * ay);
         CameraPosition pos = new CameraPosition.Builder()
-                .target(new LatLng(lat, lon))
+                .target(new LatLng(dLat, dLon))
                 .zoom(ZOOM)
                 // Heading-up like a car navigator: the map turns, the arrow keeps pointing forward.
-                .bearing(bearing)
+                .bearing(dBearing)
                 .tilt(45)
                 .padding(left, top, right, bottom)
                 .build();
-        if (animate) {
-            m.easeCamera(CameraUpdateFactory.newCameraPosition(pos), 900);
-        } else {
-            m.moveCamera(CameraUpdateFactory.newCameraPosition(pos));
-        }
+        m.moveCamera(CameraUpdateFactory.newCameraPosition(pos));
     }
 
     // -------------------------------------------------------------- snapshot

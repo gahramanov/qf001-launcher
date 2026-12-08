@@ -70,6 +70,12 @@ final class TileMapView extends View implements CarMap {
     private int accent = Prefs.DEFAULT_ACCENT;
 
     private float anchorX = 0.5f, anchorY = 0.6f;
+
+    // What is drawn right now: glides towards each GPS fix so the map moves smoothly.
+    private double dLat = lat, dLon = lon;
+    private float dBearing;
+    private double fromLat, fromLon;
+    private long animStart, animDur, lastFixAt, lastFrameAt, lastBackdropAt;
     private final List<GlassPanel> backdrops = new ArrayList<>();
     private boolean forBackdrop;
     private final Runnable refreshBackdrops = new Runnable() {
@@ -137,12 +143,58 @@ final class TileMapView extends View implements CarMap {
 
     @Override
     public void setLocation(double lat, double lon, float bearing, boolean hasBearing) {
+        long now = SystemClock.uptimeMillis();
+        boolean jump = !fix || metres(dLat, dLon, lat, lon) > 300;
         this.lat = lat;
         this.lon = lon;
-        this.bearing = bearing;
+        this.bearing = norm(bearing);
         this.hasBearing = hasBearing;
         this.fix = true;
+        if (jump) {
+            dLat = lat;
+            dLon = lon;
+            dBearing = this.bearing;
+            animDur = 0;
+        } else {
+            long gap = lastFixAt == 0 ? 1000 : now - lastFixAt;
+            fromLat = dLat;
+            fromLon = dLon;
+            animStart = now;
+            // Slightly longer than the gap between fixes, so the motion never stops between them.
+            animDur = Math.max(200, Math.min(2000, Math.round(gap * 1.1)));
+        }
+        lastFixAt = now;
         invalidate();
+    }
+
+    /** Moves the drawn position and heading one frame towards the latest fix. True while still moving. */
+    private boolean step() {
+        long now = SystemClock.uptimeMillis();
+        float dt = lastFrameAt == 0 ? 0.016f : Math.min(0.1f, (now - lastFrameAt) / 1000f);
+        lastFrameAt = now;
+        float t = animDur <= 0 ? 1f : Math.min(1f, (now - animStart) / (float) animDur);
+        if (t >= 1f) {
+            dLat = lat;
+            dLon = lon;
+        } else {
+            dLat = fromLat + (lat - fromLat) * t;
+            dLon = fromLon + (lon - fromLon) * t;
+        }
+        float diff = ((norm(bearing) - norm(dBearing) + 540f) % 360f) - 180f;
+        dBearing = Math.abs(diff) < 0.15f ? bearing : norm(dBearing + diff * (1f - (float) Math.exp(-dt / 0.45f)));
+        boolean moving = t < 1f || dBearing != bearing;
+        if (!moving) lastFrameAt = 0;
+        return moving;
+    }
+
+    private static float norm(float b) {
+        return ((b % 360f) + 360f) % 360f;
+    }
+
+    private static double metres(double lat1, double lon1, double lat2, double lon2) {
+        double k = Math.cos(Math.toRadians((lat1 + lat2) / 2));
+        double dy = (lat2 - lat1) * 111320.0, dx = (lon2 - lon1) * 111320.0 * k;
+        return Math.sqrt(dx * dx + dy * dy);
     }
 
     /** Where the car sits on the map, as a fraction of the width and height. */
@@ -229,16 +281,17 @@ final class TileMapView extends View implements CarMap {
     @Override
     protected void onDraw(Canvas c) {
         int w = getWidth(), h = getHeight();
+        boolean moving = !forBackdrop && step();
         c.drawColor(0xFF14171C);
         int ts = tileSize();
         double n = Math.pow(2, zoom);
-        double wx = (lon + 180.0) / 360.0 * n * ts;
-        double latR = Math.toRadians(lat);
+        double wx = (dLon + 180.0) / 360.0 * n * ts;
+        double latR = Math.toRadians(dLat);
         double wy = (1.0 - Math.log(Math.tan(latR) + 1.0 / Math.cos(latR)) / Math.PI) / 2.0 * n * ts;
         float cx = w * anchorX, cy = h * anchorY;
         double left = wx - cx, top = wy - cy;
         // Heading-up: the map turns around the car, so the arrow always points forward.
-        float rot = ((bearing % 360f) + 360f) % 360f;
+        float rot = norm(dBearing);
         int tx0, ty0, tx1, ty1;
         if (rot < 0.5f || rot > 359.5f) {
             rot = 0f;
@@ -284,9 +337,15 @@ final class TileMapView extends View implements CarMap {
                 ? "© OpenStreetMap contributors © CARTO" : "© OpenStreetMap contributors";
         c.drawText(credit, w / 2f, h - 4f * scale, txt);
         if (!forBackdrop && !backdrops.isEmpty()) {
-            removeCallbacks(refreshBackdrops);
-            post(refreshBackdrops);
+            // While gliding, refresh the blurred glass a few times a second, not every frame.
+            long now = SystemClock.uptimeMillis();
+            if (!moving || now - lastBackdropAt > 150) {
+                lastBackdropAt = now;
+                removeCallbacks(refreshBackdrops);
+                post(refreshBackdrops);
+            }
         }
+        if (moving) postInvalidateOnAnimation();
     }
 
     private void drawMarker(Canvas c, float cx, float cy) {

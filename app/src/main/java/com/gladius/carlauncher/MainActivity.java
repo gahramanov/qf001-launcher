@@ -66,6 +66,7 @@ public class MainActivity extends Activity implements MediaHub.Listener, NotifLi
     private boolean started, resumed;
     private TextView speedText, headingText;
     private float speedPx;
+    private float calcSpeed;
     private TextView clockText, dayText, dateText, tempText, condText;
     private ImageView weatherIcon;
     private int lastClockMinute = -1;
@@ -1444,7 +1445,7 @@ public class MainActivity extends Activity implements MediaHub.Listener, NotifLi
         }
         // Asking for updates also works while location is off: they start once it is turned on.
         try {
-            lm.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000, 0, locListener, Looper.getMainLooper());
+            lm.requestLocationUpdates(LocationManager.GPS_PROVIDER, 0, 0, locListener, Looper.getMainLooper());
         } catch (SecurityException | IllegalArgumentException ignored) {
         }
         try {
@@ -1558,16 +1559,27 @@ public class MainActivity extends Activity implements MediaHub.Listener, NotifLi
             lastGpsAt = SystemClock.elapsedRealtime();
             if (l.hasSpeed()) {
                 speed = l.getSpeed();
-            } else if (prevGps != null) {
-                // Some units leave out the speed: work it out from the last two fixes.
-                double dt = (l.getElapsedRealtimeNanos() - prevGps.getElapsedRealtimeNanos()) / 1e9;
-                if (l.getElapsedRealtimeNanos() == 0 || prevGps.getElapsedRealtimeNanos() == 0) {
-                    dt = (l.getTime() - prevGps.getTime()) / 1000.0;
+                prevGps = l;
+            } else {
+                // Some units leave out the speed: work it out from fixes at least 0.8 s apart,
+                // and keep that value for fixes that come quicker than that.
+                if (prevGps == null) {
+                    prevGps = l;
+                } else {
+                    double dt = (l.getElapsedRealtimeNanos() - prevGps.getElapsedRealtimeNanos()) / 1e9;
+                    if (l.getElapsedRealtimeNanos() == 0 || prevGps.getElapsedRealtimeNanos() == 0) {
+                        dt = (l.getTime() - prevGps.getTime()) / 1000.0;
+                    }
+                    if (dt >= 0.8) {
+                        calcSpeed = dt < 10 ? (float) (prevGps.distanceTo(l) / dt) : 0f;
+                        prevGps = l;
+                    } else if (dt < 0) {
+                        prevGps = l;
+                    }
                 }
-                if (dt > 0.5 && dt < 10) speed = (float) (prevGps.distanceTo(l) / dt);
+                speed = calcSpeed;
             }
             if (speed < 0) speed = 0f;
-            prevGps = l;
         }
         if (speed > 1.5f && l.hasBearing()) {
             lastBearing = l.getBearing();
