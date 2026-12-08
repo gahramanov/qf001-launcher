@@ -31,6 +31,7 @@ import android.provider.Settings;
 import android.service.notification.NotificationListenerService;
 import android.text.TextUtils;
 import android.text.format.DateFormat;
+import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.View;
@@ -64,6 +65,7 @@ public class MainActivity extends Activity implements MediaHub.Listener, NotifLi
     private CarMap map;
     private boolean started, resumed;
     private TextView speedText, headingText;
+    private float speedPx;
     private TextView clockText, dayText, dateText, tempText, condText;
     private ImageView weatherIcon;
     private int lastClockMinute = -1;
@@ -584,12 +586,16 @@ public class MainActivity extends Activity implements MediaHub.Listener, NotifLi
         sc.setGravity(Gravity.CENTER);
         speedText = Ui.text(this, 32, 0xFFFFFFFF, Ui.bold);
         speedText.setGravity(Gravity.CENTER);
+        speedText.setEllipsize(null);
+        speedPx = speedText.getTextSize();
+        speedText.setText("--");
         TextView unit = Ui.text(this, 10, 0xB3FFFFFF, Ui.bold);
         unit.setLetterSpacing(0.1f);
         unit.setText("KM/H");
-        sc.addView(speedText);
+        // The number gets the full width of the circle, not just the width of "KM/H".
+        sc.addView(speedText, Ui.ll(Ui.MATCH, Ui.WRAP));
         sc.addView(unit, Ui.margins(Ui.ll(Ui.WRAP, Ui.WRAP), 0, 2, 0, 0));
-        sp.addView(sc, new FrameLayout.LayoutParams(Ui.WRAP, Ui.WRAP, Gravity.CENTER));
+        sp.addView(sc, new FrameLayout.LayoutParams(Ui.MATCH, Ui.WRAP, Gravity.CENTER));
         sp.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -912,12 +918,15 @@ public class MainActivity extends Activity implements MediaHub.Listener, NotifLi
         bc.setGravity(Gravity.CENTER);
         speedText = Ui.text(this, 34, 0xFFFFFFFF, Ui.medium);
         speedText.setGravity(Gravity.CENTER);
+        speedText.setEllipsize(null);
+        speedPx = speedText.getTextSize();
+        speedText.setText("--");
         TextView unit = Ui.text(this, 10, 0xFFA5A5AB, Ui.semibold);
         unit.setLetterSpacing(0.1f);
         unit.setText("KM/H");
-        bc.addView(speedText);
+        bc.addView(speedText, Ui.ll(Ui.MATCH, Ui.WRAP));
         bc.addView(unit, Ui.margins(Ui.ll(Ui.WRAP, Ui.WRAP), 0, 3, 0, 0));
-        badge.addView(bc, new FrameLayout.LayoutParams(Ui.WRAP, Ui.WRAP, Gravity.CENTER));
+        badge.addView(bc, new FrameLayout.LayoutParams(Ui.MATCH, Ui.WRAP, Gravity.CENTER));
         card.addView(badge, Ui.at(16, 540 - 16 - 88, 88, 88));
 
         // Heading / altitude chip
@@ -1502,7 +1511,7 @@ public class MainActivity extends Activity implements MediaHub.Listener, NotifLi
 
     private void showNoFix() {
         if (speedText == null) return;
-        speedText.setText("--");
+        showSpeed("--");
         String s;
         if (!hasLocationPermission()) s = "Location not allowed \u00B7 tap here";
         else if (!hasFineLocation()) s = "Allow precise location \u00B7 tap here";
@@ -1573,11 +1582,11 @@ public class MainActivity extends Activity implements MediaHub.Listener, NotifLi
         map.setLocation(l.getLatitude(), l.getLongitude(), lastBearing, bearingKnown);
         if (compassView != null) compassView.setBearing(lastBearing, bearingKnown);
         if (!gps) {
-            speedText.setText("--");
+            showSpeed("--");
             showHeading("", "Approximate position · searching GPS");
             return;
         }
-        speedText.setText(String.valueOf(Math.round(speed * 3.6f)));
+        showSpeed(String.valueOf(Math.round(speed * 3.6f)));
         String big = bearingKnown
                 ? compass(lastBearing) + " " + (Math.round((lastBearing + 360) % 360) % 360) + "°" : "";
         StringBuilder small = new StringBuilder();
@@ -1590,6 +1599,16 @@ public class MainActivity extends Activity implements MediaHub.Listener, NotifLi
             small.append("ALT ").append(Math.round(l.getAltitude())).append(" m");
         }
         showHeading(big, small.toString());
+    }
+
+    /** Shows the speed; three-digit speeds get a slightly smaller font so they fit the circle. */
+    private void showSpeed(String v) {
+        if (speedText == null) return;
+        if (!v.contentEquals(speedText.getText())) speedText.setText(v);
+        if (speedPx > 0) {
+            float px = v.length() >= 3 ? speedPx * 0.8f : speedPx;
+            if (Math.abs(speedText.getTextSize() - px) > 0.5f) speedText.setTextSize(TypedValue.COMPLEX_UNIT_PX, px);
+        }
     }
 
     /** Remembers the driving direction now and then, and always when leaving the home screen. */
