@@ -700,13 +700,12 @@ public class MainActivity extends Activity implements MediaHub.Listener, NotifLi
         LinearLayout col = Ui.col(this);
         Ui.pad(col, 16, 16, 16, 16);
         card.addView(col, Ui.fill());
-        col.addView(widgetLabel("radio", "Radio"));
         rTitle = Ui.text(this, 30, 0xFFFFFFFF, Ui.bold);
         rSub = Ui.text(this, 12.5f, 0xB3FFFFFF, Ui.regular);
         rSub.setSingleLine(false);
         rSub.setMaxLines(2);
         rStatus = Ui.text(this, 11, 0x99FFFFFF, Ui.semibold);
-        col.addView(rTitle, Ui.margins(Ui.ll(Ui.MATCH, Ui.WRAP), 0, 16, 0, 0));
+        col.addView(rTitle, Ui.margins(Ui.ll(Ui.MATCH, Ui.WRAP), 0, 4, 0, 0));
         col.addView(rSub, Ui.margins(Ui.ll(Ui.MATCH, Ui.WRAP), 0, 6, 0, 0));
         col.addView(Ui.spacer(this), Ui.ll(Ui.MATCH, 0, 1));
         LinearLayout btns = Ui.row(this);
@@ -741,12 +740,11 @@ public class MainActivity extends Activity implements MediaHub.Listener, NotifLi
         GlassPanel card = new GlassPanel(this, map, 28);
         stage.addView(card, Ui.at(861, 296, 149, 254));
         LinearLayout col = Ui.col(this);
-        col.setGravity(Gravity.CENTER_HORIZONTAL);
-        Ui.pad(col, 16, 16, 16, 14);
+        col.setGravity(Gravity.CENTER);
+        Ui.pad(col, 16, 14, 16, 14);
         card.addView(col, Ui.fill());
-        col.addView(widgetLabel("gps", "Heading"), Ui.ll(Ui.MATCH, Ui.WRAP));
         compassView = new CompassView(this, accent);
-        col.addView(compassView, Ui.margins(Ui.ll(96, 96), 0, 10, 0, 0));
+        col.addView(compassView, Ui.ll(96, 96));
         headingBig = Ui.text(this, 24, 0xFFFFFFFF, Ui.bold);
         headingBig.setGravity(Gravity.CENTER);
         headingText = Ui.text(this, 12, 0xB3FFFFFF, Ui.semibold);
@@ -761,16 +759,6 @@ public class MainActivity extends Activity implements MediaHub.Listener, NotifLi
                 onChipClick();
             }
         });
-    }
-
-    private LinearLayout widgetLabel(String glyph, String text) {
-        LinearLayout r = Ui.row(this);
-        r.addView(Ui.glyph(this, glyph, 0xB3FFFFFF, 14, 13), Ui.ll(14, 14));
-        TextView t = Ui.text(this, 11, 0xB3FFFFFF, Ui.bold);
-        t.setLetterSpacing(0.04f);
-        t.setText(text);
-        r.addView(t, Ui.margins(Ui.ll(Ui.WRAP, Ui.WRAP), 6, 0, 0, 0));
-        return r;
     }
 
     private View glassButton(String glyph) {
