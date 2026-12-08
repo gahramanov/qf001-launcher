@@ -237,8 +237,26 @@ final class TileMapView extends View implements CarMap {
         double wy = (1.0 - Math.log(Math.tan(latR) + 1.0 / Math.cos(latR)) / Math.PI) / 2.0 * n * ts;
         float cx = w * anchorX, cy = h * anchorY;
         double left = wx - cx, top = wy - cy;
-        int tx0 = (int) Math.floor(left / ts), ty0 = (int) Math.floor(top / ts);
-        int tx1 = (int) Math.floor((left + w) / ts), ty1 = (int) Math.floor((top + h) / ts);
+        // Heading-up: the map turns around the car, so the arrow always points forward.
+        float rot = ((bearing % 360f) + 360f) % 360f;
+        int tx0, ty0, tx1, ty1;
+        if (rot < 0.5f || rot > 359.5f) {
+            rot = 0f;
+            tx0 = (int) Math.floor(left / ts);
+            ty0 = (int) Math.floor(top / ts);
+            tx1 = (int) Math.floor((left + w) / ts);
+            ty1 = (int) Math.floor((top + h) / ts);
+        } else {
+            // A turned map needs tiles out to the furthest screen corner.
+            double r = Math.max(Math.max(Math.hypot(cx, cy), Math.hypot(w - cx, cy)),
+                    Math.max(Math.hypot(cx, h - cy), Math.hypot(w - cx, h - cy)));
+            tx0 = (int) Math.floor((wx - r) / ts);
+            ty0 = (int) Math.floor((wy - r) / ts);
+            tx1 = (int) Math.floor((wx + r) / ts);
+            ty1 = (int) Math.floor((wy + r) / ts);
+        }
+        int save = c.save();
+        if (rot != 0f) c.rotate(-rot, cx, cy);
         int max = (int) n;
         boolean r2x = retina();
         for (int ty = ty0; ty <= ty1; ty++) {
@@ -250,13 +268,16 @@ final class TileMapView extends View implements CarMap {
                 int dl = (int) Math.round(tx * (double) ts - left);
                 int dt = (int) Math.round(ty * (double) ts - top);
                 if (b != null) {
-                    dst.set(dl, dt, dl + ts, dt + ts);
+                    // One pixel of overlap hides hairline seams when the map is turned.
+                    int o = rot != 0f ? 1 : 0;
+                    dst.set(dl, dt, dl + ts + o, dt + ts + o);
                     c.drawBitmap(b, null, dst, bmp);
                 } else {
                     request(zoom, x, ty, k, r2x);
                 }
             }
         }
+        c.restoreToCount(save);
         drawMarker(c, cx, cy);
         txt.setTextSize(Math.max(8f, 9f * scale));
         String credit = STYLE_CARTO.equals(style)
@@ -280,28 +301,15 @@ final class TileMapView extends View implements CarMap {
         p.setColor(0x55000000);
         c.drawCircle(cx, cy, 16 * s, p);
         p.setStyle(Paint.Style.FILL);
-        if (!fix) {
-            p.setColor(0xFF8E8E93);
-            c.drawCircle(cx, cy, 7 * s, p);
-            return;
-        }
-        if (!hasBearing) {
-            p.setColor(accent);
-            c.drawCircle(cx, cy, 7 * s, p);
-            return;
-        }
+        // Always points straight up: the map turns, not the arrow.
         arrow.reset();
-        arrow.moveTo(0, -11 * s);
-        arrow.lineTo(9 * s, 10 * s);
-        arrow.lineTo(0, 5 * s);
-        arrow.lineTo(-9 * s, 10 * s);
+        arrow.moveTo(cx, cy - 11 * s);
+        arrow.lineTo(cx + 9 * s, cy + 10 * s);
+        arrow.lineTo(cx, cy + 5 * s);
+        arrow.lineTo(cx - 9 * s, cy + 10 * s);
         arrow.close();
-        int save = c.save();
-        c.translate(cx, cy);
-        c.rotate(bearing);
-        p.setColor(accent);
+        p.setColor(fix ? accent : 0xFF8E8E93);
         c.drawPath(arrow, p);
-        c.restoreToCount(save);
     }
 
     private String url(int z, int x, int y, boolean r2x) {

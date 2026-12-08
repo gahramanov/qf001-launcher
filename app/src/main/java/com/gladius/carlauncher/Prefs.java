@@ -241,4 +241,17 @@ final class Prefs {
         sp(c).edit().putString("carto_key", key == null ? "" : key.trim()).apply();
         bump(c);
     }
+    // ---- last driving direction, so the map faces the same way after a restart ----
+
+    static boolean hasLastBearing(Context c) {
+        return sp(c).contains("last_bearing");
+    }
+
+    static float lastBearing(Context c) {
+        return sp(c).getFloat("last_bearing", 0f);
+    }
+
+    static void setLastBearing(Context c, float b) {
+        sp(c).edit().putFloat("last_bearing", b).apply();
+    }
 }

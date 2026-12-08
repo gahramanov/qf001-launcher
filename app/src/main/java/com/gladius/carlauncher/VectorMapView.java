@@ -26,7 +26,7 @@ import java.util.List;
 
 /**
  * Clean dark vector map (OpenFreeMap "dark" style, drawn by MapLibre).
- * Free, no API key. Turns with the driving direction and tilts while moving.
+ * Free, no API key. Heading-up: the map turns with the driving direction, tilted like a car navigator.
  * Map data (c) OpenStreetMap contributors, tiles from OpenFreeMap / OpenMapTiles.
  */
 final class VectorMapView extends FrameLayout implements CarMap {
@@ -222,8 +222,9 @@ final class VectorMapView extends FrameLayout implements CarMap {
         CameraPosition pos = new CameraPosition.Builder()
                 .target(new LatLng(lat, lon))
                 .zoom(ZOOM)
-                .bearing(hasBearing ? bearing : 0)
-                .tilt(hasBearing ? 45 : 0)
+                // Heading-up like a car navigator: the map turns, the arrow keeps pointing forward.
+                .bearing(bearing)
+                .tilt(45)
                 .padding(left, top, right, bottom)
                 .build();
         if (animate) {
@@ -284,20 +285,15 @@ final class VectorMapView extends FrameLayout implements CarMap {
             p.setColor(0x55000000);
             c.drawCircle(cx, cy, 16 * s, p);
             p.setStyle(Paint.Style.FILL);
-            if (!fix || !hasBearing) {
-                p.setColor(fix ? accent : 0xFF8E8E93);
-                c.drawCircle(cx, cy, 7 * s, p);
-            } else {
-                // The map turns with the car, so the arrow always points up.
-                arrow.reset();
-                arrow.moveTo(cx, cy - 11 * s);
-                arrow.lineTo(cx + 9 * s, cy + 10 * s);
-                arrow.lineTo(cx, cy + 5 * s);
-                arrow.lineTo(cx - 9 * s, cy + 10 * s);
-                arrow.close();
-                p.setColor(accent);
-                c.drawPath(arrow, p);
-            }
+            // The map turns with the car, so the arrow always points straight up (forward).
+            arrow.reset();
+            arrow.moveTo(cx, cy - 11 * s);
+            arrow.lineTo(cx + 9 * s, cy + 10 * s);
+            arrow.lineTo(cx, cy + 5 * s);
+            arrow.lineTo(cx - 9 * s, cy + 10 * s);
+            arrow.close();
+            p.setColor(fix ? accent : 0xFF8E8E93);
+            c.drawPath(arrow, p);
             txt.setTextSize(Math.max(8f, 9f * s));
             c.drawText("© OpenFreeMap © OpenMapTiles © OpenStreetMap contributors", w / 2f, h - 4f * s, txt);
         }

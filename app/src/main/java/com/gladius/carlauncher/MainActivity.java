@@ -112,6 +112,8 @@ public class MainActivity extends Activity implements MediaHub.Listener, NotifLi
     private long lastGpsAt;
     private float lastBearing;
     private boolean bearingKnown;
+    private float savedBearing = Float.NaN;
+    private long bearingSavedAt;
     private Location lastKnown, prevGps, prevBearingFix;
     private GnssStatus.Callback gnssCb;
     private int satsUsed, satsSeen;
@@ -177,6 +179,12 @@ public class MainActivity extends Activity implements MediaHub.Listener, NotifLi
             }
         });
         media = new MediaHub(this, this);
+        if (Prefs.hasLastBearing(this)) {
+            // Face the way the car was last driving until it moves again.
+            lastBearing = Prefs.lastBearing(this);
+            savedBearing = lastBearing;
+            bearingKnown = true;
+        }
         lm = (LocationManager) getSystemService(LOCATION_SERVICE);
         if (!hasLocationPermission()) {
             requestPermissions(new String[]{Manifest.permission.ACCESS_FINE_LOCATION,
@@ -251,6 +259,7 @@ public class MainActivity extends Activity implements MediaHub.Listener, NotifLi
         media.stop();
         stopLocation();
         h.removeCallbacks(tick);
+        saveBearing(true);
     }
 
     @Override
@@ -310,7 +319,7 @@ public class MainActivity extends Activity implements MediaHub.Listener, NotifLi
         if (lastLoc != null) {
             applyLocation(lastLoc);
         } else if (lastKnown != null) {
-            map.setLocation(lastKnown.getLatitude(), lastKnown.getLongitude(), 0, false);
+            map.setLocation(lastKnown.getLatitude(), lastKnown.getLongitude(), lastBearing, bearingKnown);
         }
         checkGps();
     }
@@ -1443,7 +1452,7 @@ public class MainActivity extends Activity implements MediaHub.Listener, NotifLi
             } catch (SecurityException | IllegalArgumentException ignored) {
             }
             if (lastKnown != null && map != null) {
-                map.setLocation(lastKnown.getLatitude(), lastKnown.getLongitude(), 0, false);
+                map.setLocation(lastKnown.getLatitude(), lastKnown.getLongitude(), lastBearing, bearingKnown);
             }
         }
         if (lastGpsAt == 0) showNoFix();
@@ -1559,6 +1568,7 @@ public class MainActivity extends Activity implements MediaHub.Listener, NotifLi
             bearingKnown = true;
         }
         if (gps && (prevBearingFix == null || prevBearingFix.distanceTo(l) > 8)) prevBearingFix = l;
+        saveBearing(false);
         if (map == null) return;
         map.setLocation(l.getLatitude(), l.getLongitude(), lastBearing, bearingKnown);
         if (compassView != null) compassView.setBearing(lastBearing, bearingKnown);
@@ -1580,6 +1590,17 @@ public class MainActivity extends Activity implements MediaHub.Listener, NotifLi
             small.append("ALT ").append(Math.round(l.getAltitude())).append(" m");
         }
         showHeading(big, small.toString());
+    }
+
+    /** Remembers the driving direction now and then, and always when leaving the home screen. */
+    private void saveBearing(boolean now) {
+        if (!bearingKnown) return;
+        if (!Float.isNaN(savedBearing) && Math.abs(savedBearing - lastBearing) < 2f) return;
+        long t = SystemClock.elapsedRealtime();
+        if (!now && t - bearingSavedAt < 15000) return;
+        bearingSavedAt = t;
+        savedBearing = lastBearing;
+        Prefs.setLastBearing(this, lastBearing);
     }
 
     private static String compass(float deg) {
