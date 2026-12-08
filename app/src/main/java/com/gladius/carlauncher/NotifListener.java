@@ -20,7 +20,9 @@ import android.service.notification.StatusBarNotification;
 import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 
 /**
@@ -51,6 +53,17 @@ public class NotifListener extends NotificationListenerService {
     private static final List<NavListener> LISTENERS = new CopyOnWriteArrayList<>();
     private static volatile Runnable connectedHook;
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
+    /** Last album cover seen in each app's music notification. */
+    private static final Map<String, Bitmap> MEDIA_ART = new ConcurrentHashMap<>();
+    private static volatile Runnable mediaHook;
+
+    static void setMediaHook(Runnable r) {
+        mediaHook = r;
+    }
+
+    static Bitmap mediaArt(String pkg) {
+        return pkg == null ? null : MEDIA_ART.get(pkg);
+    }
 
     static void addListener(NavListener l) {
         if (!LISTENERS.contains(l)) LISTENERS.add(l);
@@ -86,6 +99,7 @@ public class NotifListener extends NotificationListenerService {
             if (all != null) {
                 for (StatusBarNotification sbn : all) {
                     if (isNav(sbn)) update(sbn);
+                    if (isMedia(sbn)) storeMedia(sbn);
                 }
             }
         } catch (Exception ignored) {
@@ -102,6 +116,22 @@ public class NotifListener extends NotificationListenerService {
     @Override
     public void onNotificationPosted(StatusBarNotification sbn) {
         if (isNav(sbn)) update(sbn);
+        if (isMedia(sbn)) {
+            storeMedia(sbn);
+            final Runnable hook = mediaHook;
+            if (hook != null) MAIN.post(hook);
+        }
+    }
+
+    private static boolean isMedia(StatusBarNotification sbn) {
+        if (sbn == null) return false;
+        Bundle ex = sbn.getNotification().extras;
+        return ex != null && ex.containsKey(Notification.EXTRA_MEDIA_SESSION);
+    }
+
+    private void storeMedia(StatusBarNotification sbn) {
+        Bitmap b = largeIcon(sbn.getNotification());
+        if (b != null) MEDIA_ART.put(sbn.getPackageName(), b);
     }
 
     @Override
@@ -152,6 +182,12 @@ public class NotifListener extends NotificationListenerService {
                     return b;
                 }
             }
+        } catch (Exception ignored) {
+        }
+        try {
+            Bundle ex = n.extras;
+            Object o = ex == null ? null : ex.get(Notification.EXTRA_LARGE_ICON);
+            if (o instanceof Bitmap) return (Bitmap) o;
         } catch (Exception ignored) {
         }
         return null;

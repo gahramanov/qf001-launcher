@@ -5,14 +5,17 @@ import android.app.Activity;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.graphics.drawable.GradientDrawable;
 import android.location.Location;
 import android.location.LocationListener;
 import android.location.LocationManager;
 import android.media.AudioManager;
+import android.media.MediaDescription;
 import android.media.MediaMetadata;
 import android.media.session.MediaController;
 import android.media.session.PlaybackState;
+import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -27,7 +30,12 @@ import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
+import java.io.InputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.util.HashSet;
 import java.util.Locale;
+import java.util.Set;
 
 /** The home screen: sidebar, map card, music card and radio card. */
 public class MainActivity extends Activity implements MediaHub.Listener, NotifListener.NavListener {
@@ -63,6 +71,15 @@ public class MainActivity extends Activity implements MediaHub.Listener, NotifLi
 
     private MediaHub media;
     private MediaController music, radio;
+    private String artLoading, lastArtUri;
+    private Bitmap lastArtBmp;
+    private final Set<String> failedArt = new HashSet<>();
+    private final Runnable musicRefresh = new Runnable() {
+        @Override
+        public void run() {
+            renderMusic();
+        }
+    };
     private LocationManager lm;
     private boolean locationOn;
     private Location lastLoc;
@@ -149,6 +166,7 @@ public class MainActivity extends Activity implements MediaHub.Listener, NotifLi
             }
         }
         onNav(NotifListener.current);
+        NotifListener.setMediaHook(musicRefresh);
         media.start();
         startLocation();
         h.removeCallbacks(tick);
@@ -161,6 +179,7 @@ public class MainActivity extends Activity implements MediaHub.Listener, NotifLi
         super.onPause();
         NotifListener.removeListener(this);
         NotifListener.setConnectedHook(null);
+        NotifListener.setMediaHook(null);
         media.stop();
         stopLocation();
         h.removeCallbacks(tick);
@@ -678,12 +697,83 @@ public class MainActivity extends Activity implements MediaHub.Listener, NotifLi
             bmp = md.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART);
             if (bmp == null) bmp = md.getBitmap(MediaMetadata.METADATA_KEY_ART);
             if (bmp == null) bmp = md.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON);
+            if (bmp == null) {
+                MediaDescription desc = md.getDescription();
+                if (desc != null) bmp = desc.getIconBitmap();
+            }
+        }
+        // Some apps only put the cover in their music notification.
+        if (bmp == null) bmp = NotifListener.mediaArt(c.getPackageName());
+        // Others only give a link to the cover.
+        if (bmp == null && md != null) {
+            String u = artUri(md);
+            if (u != null) {
+                if (u.equals(lastArtUri)) bmp = lastArtBmp;
+                else loadArt(u);
+            }
         }
         mTitle.setText(title != null ? title : "Unknown track");
         mArtist.setText(artist != null ? artist : "");
         setArt(bmp);
         setPlayIcon(MediaHub.isPlaying(c));
         updateProgress();
+    }
+
+    private static String artUri(MediaMetadata md) {
+        String u = md.getString(MediaMetadata.METADATA_KEY_ALBUM_ART_URI);
+        if (u == null) u = md.getString(MediaMetadata.METADATA_KEY_ART_URI);
+        if (u == null) u = md.getString(MediaMetadata.METADATA_KEY_DISPLAY_ICON_URI);
+        if (u == null) {
+            MediaDescription d = md.getDescription();
+            if (d != null && d.getIconUri() != null) u = d.getIconUri().toString();
+        }
+        return u == null || u.length() == 0 ? null : u;
+    }
+
+    /** Loads a cover from a content:// or https:// link off the main thread. */
+    private void loadArt(final String u) {
+        if (u.equals(artLoading) || failedArt.contains(u)) return;
+        artLoading = u;
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                Bitmap b = null;
+                InputStream in = null;
+                HttpURLConnection con = null;
+                try {
+                    if (u.startsWith("http://") || u.startsWith("https://")) {
+                        con = (HttpURLConnection) new URL(u).openConnection();
+                        con.setConnectTimeout(8000);
+                        con.setReadTimeout(10000);
+                        if (con.getResponseCode() == 200) in = con.getInputStream();
+                    } else {
+                        in = getContentResolver().openInputStream(Uri.parse(u));
+                    }
+                    if (in != null) b = BitmapFactory.decodeStream(in);
+                } catch (Exception ignored) {
+                } finally {
+                    try {
+                        if (in != null) in.close();
+                    } catch (Exception ignored) {
+                    }
+                    if (con != null) con.disconnect();
+                }
+                final Bitmap result = b;
+                runOnUiThread(new Runnable() {
+                    @Override
+                    public void run() {
+                        artLoading = null;
+                        if (result == null) {
+                            failedArt.add(u);
+                            return;
+                        }
+                        lastArtUri = u;
+                        lastArtBmp = result;
+                        renderMusic();
+                    }
+                });
+            }
+        }).start();
     }
 
     private void setArt(Bitmap b) {
