@@ -4,7 +4,6 @@ import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageInstaller;
-import android.widget.Toast;
 
 /** Gets the result of an update install from Android. */
 public class InstallReceiver extends BroadcastReceiver {
@@ -22,13 +21,15 @@ public class InstallReceiver extends BroadcastReceiver {
                 } catch (Exception ignored) {
                 }
             }
+        } else if (status == PackageInstaller.STATUS_FAILURE_ABORTED) {
+            Updater.installFailed(c, "The update was cancelled. Tap Update to try again.");
         } else if (status == PackageInstaller.STATUS_FAILURE_CONFLICT
                 || status == PackageInstaller.STATUS_FAILURE_INCOMPATIBLE) {
-            Toast.makeText(c, "Update can't install over this copy (different signing key). "
-                    + "Uninstall Car Launcher once, then install the new build.", Toast.LENGTH_LONG).show();
+            Updater.installFailed(c, "This update can't install over this copy (different signing key). "
+                    + "Uninstall Car Launcher once, then install the new build.");
         } else if (status != PackageInstaller.STATUS_SUCCESS) {
             String m = i.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE);
-            Toast.makeText(c, "Update failed" + (m != null ? ": " + m : ""), Toast.LENGTH_LONG).show();
+            Updater.installFailed(c, "Update failed" + (m != null ? ": " + m : ""));
         }
     }
 }

@@ -70,6 +70,7 @@ final class GlyphDrawable extends Drawable {
         def("plus", "M12 5v14 M5 12h14", null);
         def("x", "M18 6L6 18 M6 6L18 18", null);
         def("search", "M3 11a8 8 0 1 0 16 0a8 8 0 1 0 -16 0 M21 21l-4.35 -4.35", null);
+        def("download", "M21 15v4a2 2 0 0 1 -2 2H5a2 2 0 0 1 -2 -2v-4 M7 10l5 5l5 -5 M12 15V3", null);
         def("sun", "M7 12a5 5 0 1 0 10 0a5 5 0 1 0 -10 0 M12 1v2 M12 21v2 M4.22 4.22l1.42 1.42 "
                 + "M18.36 18.36l1.42 1.42 M1 12h2 M21 12h2 M4.22 19.78l1.42 -1.42 M18.36 5.64l1.42 -1.42", null);
         def("moon", "M21 12.79A9 9 0 1 1 11.21 3A7 7 0 0 0 21 12.79z", null);

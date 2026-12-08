@@ -68,6 +68,7 @@ public class MainActivity extends Activity implements MediaHub.Listener, NotifLi
     private boolean started, resumed;
     private TextView speedText, headingText;
     private float speedPx;
+    private UpdateBanner updBanner;
     private float calcSpeed;
     private TextView clockText, dayText, dateText, tempText, condText;
     private ImageView weatherIcon;
@@ -250,6 +251,7 @@ public class MainActivity extends Activity implements MediaHub.Listener, NotifLi
         h.removeCallbacks(tick);
         h.post(tick);
         updateMarks();
+        if (updBanner != null) updBanner.attach();
         Updater.maybeAutoCheck(this);
     }
 
@@ -257,6 +259,7 @@ public class MainActivity extends Activity implements MediaHub.Listener, NotifLi
     protected void onPause() {
         super.onPause();
         resumed = false;
+        if (updBanner != null) updBanner.detach();
         if (map != null) map.onPause();
         NotifListener.removeListener(this);
         NotifListener.setConnectedHook(null);
@@ -303,6 +306,10 @@ public class MainActivity extends Activity implements MediaHub.Listener, NotifLi
             map.onDestroy();
             map = null;
         }
+        if (updBanner != null) {
+            updBanner.detach();
+            updBanner = null;
+        }
         root.removeAllViews();
         stage = new FrameLayout(this);
         root.addView(stage, new FrameLayout.LayoutParams(Ui.px(W), Ui.px(H), Gravity.CENTER));
@@ -318,6 +325,7 @@ public class MainActivity extends Activity implements MediaHub.Listener, NotifLi
             buildMusic();
             buildRadio();
         }
+        if (updBanner != null && resumed) updBanner.attach();
         onNav(NotifListener.current);
         renderMusic();
         renderRadio();
@@ -434,6 +442,9 @@ public class MainActivity extends Activity implements MediaHub.Listener, NotifLi
         buildGlassMusic();
         buildGlassRadio();
         buildGlassCompass();
+        // New build found: Update button, then download progress.
+        updBanner = new UpdateBanner(this, map, accent);
+        stage.addView(updBanner.root, Ui.at(108, 126, 430, 66));
     }
 
     /** Soft coloured light over the map, so the glass panels have something to catch. */
@@ -858,6 +869,8 @@ public class MainActivity extends Activity implements MediaHub.Listener, NotifLi
         pl.setBackground(Ui.roundStroke(0xD90E0F13, 22, 0x14FFFFFF, 1));
         pl.setClickable(true);
         card.addView(pl, Ui.at(16, 16, Ui.WRAP, Ui.WRAP));
+        updBanner = new UpdateBanner(this, map, accent);
+        card.addView(updBanner.root, Ui.at(16, 124, 430, 66));
         pill = pl;
 
         // Next-turn card, filled from the navigation app's notification

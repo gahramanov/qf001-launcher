@@ -39,6 +39,14 @@ public class SettingsActivity extends Activity {
     private static final int REQ_LOCATION = 11;
 
     private LinearLayout slotsBox, accentBox, cardsBox, mapBox, permsBox, layoutBox, updatesBox;
+    private TextView updStatus, updButton;
+    private ProgressBarView updBar;
+    private final Updater.Listener updListener = new Updater.Listener() {
+        @Override
+        public void onUpdate(Updater.State st) {
+            showUpdateState(st);
+        }
+    };
 
     private static final String[] MAP_STYLES = {
             TileMapView.STYLE_VECTOR, TileMapView.STYLE_OSM_DARK, TileMapView.STYLE_OSM, TileMapView.STYLE_CARTO};
@@ -168,6 +176,13 @@ public class SettingsActivity extends Activity {
     protected void onResume() {
         super.onResume();
         refresh();
+        Updater.addListener(updListener);
+    }
+
+    @Override
+    protected void onPause() {
+        super.onPause();
+        Updater.removeListener(updListener);
     }
 
     @Override
@@ -576,6 +591,9 @@ public class SettingsActivity extends Activity {
                 refresh();
             }
         }));
+        updatesBox.addView(infoText(auto
+                ? "New builds download and install by themselves. You can watch the progress on the home screen."
+                : "When a new build is out, the home screen shows an Update button. Nothing installs until you tap it."));
         updatesBox.addView(Header.divider(this));
         updatesBox.addView(permRow("Allow installing updates", Updater.canInstall(this), new View.OnClickListener() {
             @Override
@@ -589,18 +607,87 @@ public class SettingsActivity extends Activity {
             }
         }));
         updatesBox.addView(Header.divider(this));
-        updatesBox.addView(actionRow("Check for a new build now", "Check", new View.OnClickListener() {
+
+        int accent = Prefs.accent(this);
+        LinearLayout r = Ui.row(this);
+        Ui.pad(r, 4, 12, 4, 12);
+        LinearLayout col = Ui.col(this);
+        TextView t = Ui.text(this, 15, 0xFFE2E2E6, Ui.medium);
+        t.setText("Newest build");
+        col.addView(t);
+        updStatus = Ui.text(this, 12.5f, 0xFFA8A8AE, Ui.regular);
+        updStatus.setSingleLine(false);
+        updStatus.setMaxLines(3);
+        col.addView(updStatus, Ui.margins(Ui.ll(Ui.MATCH, Ui.WRAP), 0, 4, 0, 0));
+        updBar = new ProgressBarView(this, accent, false);
+        col.addView(updBar, Ui.margins(Ui.ll(Ui.MATCH, 8), 0, 8, 0, 0));
+        r.addView(col, Ui.margins(Ui.ll(0, Ui.WRAP, 1), 0, 0, 12, 0));
+        updButton = Ui.text(this, 13, 0xFFFFFFFF, Ui.bold);
+        updButton.setGravity(Gravity.CENTER);
+        updButton.setBackground(Ui.round(accent, 10));
+        Ui.pad(updButton, 16, 9, 16, 9);
+        updButton.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                Toast.makeText(SettingsActivity.this, "Checking for updates...", Toast.LENGTH_SHORT).show();
-                Updater.check(SettingsActivity.this, true, true, new Updater.Callback() {
-                    @Override
-                    public void onResult(String message) {
-                        Toast.makeText(SettingsActivity.this, message, Toast.LENGTH_LONG).show();
-                    }
-                });
+                Updater.updateNow(SettingsActivity.this);
             }
-        }));
+        });
+        Ui.pressable(updButton);
+        r.addView(updButton);
+        updatesBox.addView(r);
+        showUpdateState(Updater.state());
+    }
+
+    private void showUpdateState(Updater.State s) {
+        if (updStatus == null) return;
+        String status, label = "Update now";
+        boolean enabled = true, bar = false;
+        float f = 0f;
+        switch (s.phase) {
+            case Updater.CHECKING:
+                status = "Checking for a new build...";
+                label = "Checking";
+                enabled = false;
+                break;
+            case Updater.LATEST:
+                status = s.message;
+                break;
+            case Updater.AVAILABLE:
+                status = "Build " + s.build + " is available"
+                        + (s.total > 0 ? " (" + Math.max(1, Math.round(s.total / 1048576.0)) + " MB)" : "");
+                break;
+            case Updater.NEEDS_PERMISSION:
+                status = "Build " + s.build + " is ready. Turn on Allow installing updates above first.";
+                break;
+            case Updater.DOWNLOADING:
+                status = "Downloading build " + s.build + ": " + Updater.sizeText(s)
+                        + " (" + Math.round(s.fraction() * 100) + "%)";
+                label = "Downloading";
+                enabled = false;
+                bar = true;
+                f = s.fraction();
+                break;
+            case Updater.INSTALLING:
+                status = "Installing build " + s.build + ". The launcher restarts by itself.";
+                label = "Installing";
+                enabled = false;
+                bar = true;
+                f = 1f;
+                break;
+            case Updater.FAILED:
+                status = s.message;
+                label = "Try again";
+                break;
+            default:
+                status = "Checks GitHub and installs a newer build if there is one.";
+                break;
+        }
+        updStatus.setText(status);
+        updButton.setText(label);
+        updButton.setEnabled(enabled);
+        updButton.setAlpha(enabled ? 1f : 0.5f);
+        updBar.setVisibility(bar ? View.VISIBLE : View.GONE);
+        updBar.setFraction(f, false);
     }
 
     /** Other home apps on the unit, for example the stock launchers. */
