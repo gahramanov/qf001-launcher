@@ -10,7 +10,7 @@ def hasReleaseKey = keystorePath != null && new File(keystorePath).exists()
 
 android {
     namespace 'com.gladius.carlauncher'
-    compileSdk 34
+    compileSdk 35
 
     defaultConfig {
         applicationId 'com.gladius.carlauncher'
@@ -18,6 +18,10 @@ android {
         targetSdk 33
         versionCode runNumber
         versionName "1.1.${runNumber}"
+        ndk {
+            // Head units (ARM) and the PC emulator (x86_64).
+            abiFilters 'arm64-v8a', 'armeabi-v7a', 'x86_64'
+        }
     }
 
     signingConfigs {
@@ -47,4 +51,9 @@ android {
         abortOnError false
         checkReleaseBuilds false
     }
+}
+
+dependencies {
+    // Vector map engine for the clean dark map (OpenFreeMap tiles, no API key).
+    implementation 'org.maplibre.gl:android-sdk:13.8.0'
 }

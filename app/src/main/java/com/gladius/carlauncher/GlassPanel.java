@@ -15,9 +15,9 @@ import android.widget.FrameLayout;
  */
 final class GlassPanel extends FrameLayout {
     private final View backdrop;
-    private final TileMapView source;
+    private final CarMap source;
 
-    GlassPanel(Context c, final TileMapView source, float radius) {
+    GlassPanel(Context c, final CarMap source, float radius) {
         super(c);
         this.source = source;
         GradientDrawable shape = Ui.round(0x33121418, radius);
@@ -33,7 +33,7 @@ final class GlassPanel extends FrameLayout {
                 @Override
                 protected void onDraw(Canvas cv) {
                     GlassPanel.this.getLocationInWindow(me);
-                    source.getLocationInWindow(src);
+                    source.view().getLocationInWindow(src);
                     int save = cv.save();
                     cv.translate(src[0] - me[0], src[1] - me[1]);
                     source.drawForBackdrop(cv);

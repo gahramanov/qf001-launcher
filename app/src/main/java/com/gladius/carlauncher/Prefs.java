@@ -224,7 +224,7 @@ final class Prefs {
     // ---- map ----
 
     static String mapStyle(Context c) {
-        return sp(c).getString("map_style", TileMapView.STYLE_OSM_DARK);
+        return sp(c).getString("map_style", TileMapView.STYLE_VECTOR);
     }
 
     static void setMapStyle(Context c, String style) {

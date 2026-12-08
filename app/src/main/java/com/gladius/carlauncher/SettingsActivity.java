@@ -41,9 +41,10 @@ public class SettingsActivity extends Activity {
     private LinearLayout slotsBox, accentBox, cardsBox, mapBox, permsBox, layoutBox, updatesBox;
 
     private static final String[] MAP_STYLES = {
-            TileMapView.STYLE_OSM_DARK, TileMapView.STYLE_OSM, TileMapView.STYLE_CARTO};
+            TileMapView.STYLE_VECTOR, TileMapView.STYLE_OSM_DARK, TileMapView.STYLE_OSM, TileMapView.STYLE_CARTO};
     private static final String[] MAP_STYLE_NAMES = {
-            "Dark (OpenStreetMap)", "Light (OpenStreetMap)", "Dark Matter (CARTO, needs key)"};
+            "Clean dark (OpenFreeMap)", "Detailed dark (OpenStreetMap)", "Light (OpenStreetMap)",
+            "Dark Matter (CARTO, needs key)"};
 
     @Override
     protected void onCreate(Bundle b) {
@@ -109,8 +110,8 @@ public class SettingsActivity extends Activity {
         mapCard.addView(mapBox);
         TextView mapHint = Ui.text(this, 12, 0xFF7F7F86, Ui.regular);
         mapHint.setSingleLine(false);
-        mapHint.setText("The OpenStreetMap styles need no key. Dark Matter (CARTO) needs a free key "
-                + "from carto.com/basemaps/apikey.");
+        mapHint.setText("Clean dark turns with your driving direction. Only Dark Matter (CARTO) needs a key, "
+                + "free from carto.com/basemaps/apikey.");
         mapCard.addView(mapHint, Ui.margins(Ui.ll(Ui.MATCH, Ui.WRAP), 4, 6, 4, 4));
         rcol.addView(mapCard, Header.cardLp());
 
@@ -250,7 +251,7 @@ public class SettingsActivity extends Activity {
                     public void onClick(DialogInterface d, int which) {
                         Prefs.setCartoKey(SettingsActivity.this, "");
                         if (TileMapView.STYLE_CARTO.equals(Prefs.mapStyle(SettingsActivity.this))) {
-                            Prefs.setMapStyle(SettingsActivity.this, TileMapView.STYLE_OSM_DARK);
+                            Prefs.setMapStyle(SettingsActivity.this, TileMapView.STYLE_VECTOR);
                         }
                         refresh();
                     }

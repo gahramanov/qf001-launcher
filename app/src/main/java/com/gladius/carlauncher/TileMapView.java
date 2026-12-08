@@ -38,7 +38,8 @@ import java.util.concurrent.Executors;
  * or CARTO Dark Matter (needs a free CARTO key). Map data (c) OpenStreetMap contributors.
  * Tiles are cached on disk, so areas you have driven work without internet.
  */
-final class TileMapView extends View {
+final class TileMapView extends View implements CarMap {
+    static final String STYLE_VECTOR = "vector";
     static final String STYLE_OSM_DARK = "osm_dark";
     static final String STYLE_OSM = "osm";
     static final String STYLE_CARTO = "carto";
@@ -128,12 +129,14 @@ final class TileMapView extends View {
         return new ColorMatrixColorFilter(m);
     }
 
-    void setAccent(int a) {
+    @Override
+    public void setAccent(int a) {
         accent = a;
         invalidate();
     }
 
-    void setLocation(double lat, double lon, float bearing, boolean hasBearing) {
+    @Override
+    public void setLocation(double lat, double lon, float bearing, boolean hasBearing) {
         this.lat = lat;
         this.lon = lon;
         this.bearing = bearing;
@@ -143,28 +146,71 @@ final class TileMapView extends View {
     }
 
     /** Where the car sits on the map, as a fraction of the width and height. */
-    void setAnchor(float fx, float fy) {
+    @Override
+    public void setAnchor(float fx, float fy) {
         anchorX = fx;
         anchorY = fy;
         invalidate();
     }
 
-    void addBackdrop(GlassPanel g) {
+    @Override
+    public void addBackdrop(GlassPanel g) {
         if (!backdrops.contains(g)) backdrops.add(g);
     }
 
-    void removeBackdrop(GlassPanel g) {
+    @Override
+    public void removeBackdrop(GlassPanel g) {
         backdrops.remove(g);
     }
 
     /** Draws the map into a glass panel's blurred copy. */
-    void drawForBackdrop(Canvas c) {
+    @Override
+    public void drawForBackdrop(Canvas c) {
         forBackdrop = true;
         try {
             onDraw(c);
         } finally {
             forBackdrop = false;
         }
+    }
+
+    @Override
+    public View view() {
+        return this;
+    }
+
+    @Override
+    public void setOnMapClick(final Runnable r) {
+        setOnClickListener(r == null ? null : new OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                r.run();
+            }
+        });
+    }
+
+    @Override
+    public void onStart() {
+    }
+
+    @Override
+    public void onResume() {
+    }
+
+    @Override
+    public void onPause() {
+    }
+
+    @Override
+    public void onStop() {
+    }
+
+    @Override
+    public void onDestroy() {
+    }
+
+    @Override
+    public void onLowMemory() {
     }
 
     void setZoom(int z) {

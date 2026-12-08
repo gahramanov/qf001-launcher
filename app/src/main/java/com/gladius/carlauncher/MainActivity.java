@@ -59,7 +59,8 @@ public class MainActivity extends Activity implements MediaHub.Listener, NotifLi
     private final View[] slotMarks = new View[Prefs.SLOTS];
 
     // map card
-    private TileMapView map;
+    private CarMap map;
+    private boolean started, resumed;
     private TextView speedText, headingText, pillText;
     private View pill;
     private View navBox;
@@ -169,8 +170,37 @@ public class MainActivity extends Activity implements MediaHub.Listener, NotifLi
     }
 
     @Override
+    protected void onStart() {
+        super.onStart();
+        started = true;
+        if (map != null) map.onStart();
+    }
+
+    @Override
+    protected void onStop() {
+        super.onStop();
+        started = false;
+        if (map != null) map.onStop();
+    }
+
+    @Override
+    protected void onDestroy() {
+        if (map != null) map.onDestroy();
+        map = null;
+        super.onDestroy();
+    }
+
+    @Override
+    public void onLowMemory() {
+        super.onLowMemory();
+        if (map != null) map.onLowMemory();
+    }
+
+    @Override
     protected void onResume() {
         super.onResume();
+        resumed = true;
+        if (map != null) map.onResume();
         if (builtW > 0 && Prefs.rev(this) != builtRev) build();
         NotifListener.addListener(this);
         NotifListener.setConnectedHook(new Runnable() {
@@ -198,6 +228,8 @@ public class MainActivity extends Activity implements MediaHub.Listener, NotifLi
     @Override
     protected void onPause() {
         super.onPause();
+        resumed = false;
+        if (map != null) map.onPause();
         NotifListener.removeListener(this);
         NotifListener.setConnectedHook(null);
         NotifListener.setMediaHook(null);
@@ -236,6 +268,12 @@ public class MainActivity extends Activity implements MediaHub.Listener, NotifLi
         Ui.s = Math.min(builtW / W, builtH / H);
         accent = Prefs.accent(this);
         builtRev = Prefs.rev(this);
+        if (map != null) {
+            if (resumed) map.onPause();
+            if (started) map.onStop();
+            map.onDestroy();
+            map = null;
+        }
         root.removeAllViews();
         stage = new FrameLayout(this);
         root.addView(stage, new FrameLayout.LayoutParams(Ui.px(W), Ui.px(H), Gravity.CENTER));
@@ -263,19 +301,39 @@ public class MainActivity extends Activity implements MediaHub.Listener, NotifLi
     }
 
 
+    /** The clean vector map, or the simple tile map if that style is chosen or MapLibre fails. */
+    private CarMap createMap() {
+        CarMap m = null;
+        if (TileMapView.STYLE_VECTOR.equals(Prefs.mapStyle(this))) {
+            try {
+                m = new VectorMapView(this);
+            } catch (Throwable t) {
+                m = null;
+            }
+        }
+        if (m == null) m = new TileMapView(this);
+        m.setAccent(accent);
+        return m;
+    }
+
+    private void startMap() {
+        if (started) map.onStart();
+        if (resumed) map.onResume();
+    }
+
     // ------------------------------------------------------------ glass layout
 
     private void buildGlass() {
-        map = new TileMapView(this);
-        map.setAccent(accent);
+        map = createMap();
         map.setAnchor(400f / W, 0.62f);
-        stage.addView(map, Ui.at(0, 0, W, H));
-        map.setOnClickListener(new View.OnClickListener() {
+        stage.addView(map.view(), Ui.at(0, 0, W, H));
+        map.setOnMapClick(new Runnable() {
             @Override
-            public void onClick(View v) {
+            public void run() {
                 openCardApp(Prefs.navPkg(MainActivity.this));
             }
         });
+        startMap();
         stage.addView(shadeView(), Ui.at(0, 0, W, H));
         buildGlassDock();
         buildGlassNav();
@@ -699,15 +757,15 @@ public class MainActivity extends Activity implements MediaHub.Listener, NotifLi
         card.setClipToOutline(true);
         stage.addView(card, Ui.at(108, 12, 540, 540));
 
-        map = new TileMapView(this);
-        map.setAccent(accent);
-        card.addView(map, Ui.fill());
-        map.setOnClickListener(new View.OnClickListener() {
+        map = createMap();
+        card.addView(map.view(), Ui.fill());
+        map.setOnMapClick(new Runnable() {
             @Override
-            public void onClick(View v) {
+            public void run() {
                 openCardApp(Prefs.navPkg(MainActivity.this));
             }
         });
+        startMap();
 
         // "Tap to open navigation" pill, shown when not navigating
         LinearLayout pl = Ui.row(this);
