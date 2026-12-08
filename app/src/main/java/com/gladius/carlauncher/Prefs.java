@@ -197,6 +197,20 @@ final class Prefs {
         bump(c);
     }
 
+    // ---- home layout ----
+
+    static final String LAYOUT_GLASS = "glass";
+    static final String LAYOUT_CARDS = "cards";
+
+    static String layout(Context c) {
+        return sp(c).getString("layout", LAYOUT_GLASS);
+    }
+
+    static void setLayout(Context c, String l) {
+        sp(c).edit().putString("layout", l).apply();
+        bump(c);
+    }
+
     // ---- map ----
 
     static String mapStyle(Context c) {

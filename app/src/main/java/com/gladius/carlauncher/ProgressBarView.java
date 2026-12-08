@@ -12,11 +12,17 @@ final class ProgressBarView extends View {
     private boolean knob = true;
     private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final RectF r = new RectF();
-    private int accent;
+    private final int accent;
+    private final boolean knobAllowed;
 
     ProgressBarView(Context c, int accent) {
+        this(c, accent, true);
+    }
+
+    ProgressBarView(Context c, int accent, boolean knobAllowed) {
         super(c);
         this.accent = accent;
+        this.knobAllowed = knobAllowed;
     }
 
     void setFraction(float f, boolean showKnob) {
@@ -43,7 +49,7 @@ final class ProgressBarView extends View {
             p.setColor(accent);
             c.drawRoundRect(r, th / 2, th / 2, p);
         }
-        if (knob) {
+        if (knob && knobAllowed) {
             p.setColor(0xFFFFFFFF);
             c.drawCircle(x, h / 2f, knobR * 0.92f, p);
         }

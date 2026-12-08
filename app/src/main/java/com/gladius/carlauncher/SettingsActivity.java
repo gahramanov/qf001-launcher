@@ -6,9 +6,16 @@ import android.app.AlertDialog;
 import android.content.DialogInterface;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.location.GnssStatus;
+import android.location.Location;
+import android.location.LocationListener;
+import android.location.LocationManager;
 import android.graphics.drawable.Drawable;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.SystemClock;
 import android.provider.Settings;
 import android.view.Gravity;
 import android.view.View;
@@ -19,12 +26,14 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import java.util.Locale;
+
 /** Launcher settings: sidebar buttons, accent colour, card apps, permissions. */
 public class SettingsActivity extends Activity {
 
     private static final int REQ_LOCATION = 11;
 
-    private LinearLayout slotsBox, accentBox, cardsBox, mapBox, permsBox;
+    private LinearLayout slotsBox, accentBox, cardsBox, mapBox, permsBox, layoutBox;
 
     private static final String[] MAP_STYLES = {
             TileMapView.STYLE_OSM_DARK, TileMapView.STYLE_OSM, TileMapView.STYLE_CARTO};
@@ -79,6 +88,11 @@ public class SettingsActivity extends Activity {
         accentBox = Ui.row(this);
         acc.addView(accentBox);
         rcol.addView(acc, Header.cardLp());
+
+        LinearLayout lay = Header.card(this, "HOME SCREEN");
+        layoutBox = Ui.col(this);
+        lay.addView(layoutBox);
+        rcol.addView(lay, Header.cardLp());
 
         LinearLayout cards = Header.card(this, "CARDS");
         cardsBox = Ui.col(this);
@@ -138,6 +152,7 @@ public class SettingsActivity extends Activity {
     private void refresh() {
         fillSlots();
         fillAccent();
+        fillLayout();
         fillCards();
         fillMap();
         fillPerms();
@@ -367,6 +382,156 @@ public class SettingsActivity extends Activity {
                 openNotificationAccess(SettingsActivity.this);
             }
         }));
+        permsBox.addView(Header.divider(this));
+        permsBox.addView(actionRow("GPS test (speed, satellites)", "Open", new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                showGpsTest();
+            }
+        }));
+    }
+
+    private void fillLayout() {
+        layoutBox.removeAllViews();
+        final boolean isGlass = Prefs.LAYOUT_GLASS.equals(Prefs.layout(this));
+        final String[] names = {"Glass (map and widgets)", "Cards (classic)"};
+        final String[] values = {Prefs.LAYOUT_GLASS, Prefs.LAYOUT_CARDS};
+        layoutBox.addView(valueRow("Layout", names[isGlass ? 0 : 1], new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                new AlertDialog.Builder(SettingsActivity.this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                        .setTitle("Home screen layout")
+                        .setSingleChoiceItems(names, isGlass ? 0 : 1, new DialogInterface.OnClickListener() {
+                            @Override
+                            public void onClick(DialogInterface d, int which) {
+                                d.dismiss();
+                                Prefs.setLayout(SettingsActivity.this, values[which]);
+                                refresh();
+                            }
+                        })
+                        .setNegativeButton("Cancel", null)
+                        .show();
+            }
+        }));
+    }
+
+    /** Live view of what the unit's GPS reports, to check speed and heading. */
+    private void showGpsTest() {
+        final LocationManager lm = (LocationManager) getSystemService(LOCATION_SERVICE);
+        final TextView tv = Ui.text(this, 15, Ui.TEXT, Ui.regular);
+        tv.setSingleLine(false);
+        tv.setLineSpacing(0, 1.3f);
+        Ui.pad(tv, 24, 12, 24, 8);
+        final long[] fixAt = {0};
+        final Location[] last = {null};
+        final int[] sats = {0, 0};
+        final LocationListener ll = new LocationListener() {
+            @Override
+            public void onLocationChanged(Location l) {
+                if (LocationManager.GPS_PROVIDER.equals(l.getProvider())) {
+                    last[0] = l;
+                    fixAt[0] = SystemClock.elapsedRealtime();
+                }
+            }
+
+            @Override
+            public void onStatusChanged(String provider, int status, Bundle extras) {
+            }
+
+            @Override
+            public void onProviderEnabled(String provider) {
+            }
+
+            @Override
+            public void onProviderDisabled(String provider) {
+            }
+        };
+        final GnssStatus.Callback cb = new GnssStatus.Callback() {
+            @Override
+            public void onSatelliteStatusChanged(GnssStatus status) {
+                int seen = status.getSatelliteCount(), used = 0;
+                for (int i = 0; i < seen; i++) {
+                    if (status.usedInFix(i)) used++;
+                }
+                sats[0] = used;
+                sats[1] = seen;
+            }
+        };
+        if (lm != null) {
+            try {
+                lm.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000, 0, ll, Looper.getMainLooper());
+            } catch (SecurityException | IllegalArgumentException ignored) {
+            }
+            try {
+                lm.registerGnssStatusCallback(cb, new Handler(Looper.getMainLooper()));
+            } catch (SecurityException ignored) {
+            }
+        }
+        final Handler h = new Handler(Looper.getMainLooper());
+        final Runnable update = new Runnable() {
+            @Override
+            public void run() {
+                tv.setText(gpsReport(lm, last[0], fixAt[0], sats[0], sats[1]));
+                h.postDelayed(this, 1000);
+            }
+        };
+        AlertDialog d = new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                .setTitle("GPS test")
+                .setView(tv)
+                .setPositiveButton("Close", null)
+                .create();
+        d.setOnDismissListener(new DialogInterface.OnDismissListener() {
+            @Override
+            public void onDismiss(DialogInterface dialog) {
+                h.removeCallbacks(update);
+                if (lm == null) return;
+                try {
+                    lm.removeUpdates(ll);
+                } catch (Exception ignored) {
+                }
+                try {
+                    lm.unregisterGnssStatusCallback(cb);
+                } catch (Exception ignored) {
+                }
+            }
+        });
+        d.show();
+        h.post(update);
+    }
+
+    private String gpsReport(LocationManager lm, Location l, long fixAt, int used, int seen) {
+        StringBuilder b = new StringBuilder();
+        boolean fine = checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED;
+        boolean coarse = checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED;
+        line(b, "Permission", fine ? "precise location" : coarse ? "approximate only (speed needs precise)" : "not allowed");
+        boolean on = true, gpsOn = false;
+        if (lm != null) {
+            try {
+                on = Build.VERSION.SDK_INT >= 28 ? lm.isLocationEnabled() : lm.isProviderEnabled(LocationManager.GPS_PROVIDER);
+                gpsOn = lm.isProviderEnabled(LocationManager.GPS_PROVIDER);
+            } catch (Exception ignored) {
+            }
+        }
+        line(b, "Location", on ? "on" : "off");
+        line(b, "GPS receiver", gpsOn ? "on" : "off or missing");
+        line(b, "Satellites", used + " used of " + seen + " seen");
+        if (l == null) {
+            line(b, "GPS fix", seen == 0 ? "none yet (no satellites: check the GPS antenna)" : "none yet, still searching");
+        } else {
+            long age = (SystemClock.elapsedRealtime() - fixAt) / 1000;
+            line(b, "GPS fix", age + " s ago, accuracy " + Math.round(l.getAccuracy()) + " m");
+            line(b, "Speed", l.hasSpeed() ? Math.round(l.getSpeed() * 3.6f) + " km/h (sent by the unit)"
+                    : "not sent by the unit (the launcher works it out)");
+            line(b, "Heading", l.hasBearing() ? Math.round(l.getBearing()) + " degrees" : "not sent yet (needs movement)");
+            line(b, "Altitude", l.hasAltitude() ? Math.round(l.getAltitude()) + " m" : "not sent");
+            line(b, "Position", String.format(Locale.ROOT, "%.5f, %.5f", l.getLatitude(), l.getLongitude()));
+        }
+        return b.toString();
+    }
+
+    private static void line(StringBuilder b, String k, String v) {
+        if (b.length() > 0) b.append((char) 10);
+        b.append(k).append(": ").append(v);
     }
 
     private View permRow(String title, boolean ok, View.OnClickListener allow) {

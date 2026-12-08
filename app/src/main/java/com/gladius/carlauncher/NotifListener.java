@@ -2,6 +2,7 @@ package com.gladius.carlauncher;
 
 import android.app.Notification;
 import android.app.NotificationManager;
+import android.app.PendingIntent;
 import android.content.ComponentName;
 import android.content.Context;
 import android.graphics.Bitmap;
@@ -43,7 +44,12 @@ public class NotifListener extends NotificationListenerService {
         CharSequence text;
         CharSequence sub;
         Bitmap icon;
+        /** The navigation app's own "exit navigation" button, if it has one. */
+        PendingIntent exit;
     }
+
+    private static final String[] EXIT_WORDS = {
+            "exit", "end", "stop", "close", "zako", "wyjd", "beend", "quitter", "salir", "chiudi"};
 
     private static final Set<String> NAV_PKGS = new HashSet<>(Arrays.asList(
             "com.google.android.apps.maps", "com.waze", "com.sygic.aura", "com.here.app.maps"));
@@ -163,6 +169,19 @@ public class NotifListener extends NotificationListenerService {
             if (info.text == null) info.text = ex.getCharSequence(Notification.EXTRA_BIG_TEXT);
         }
         info.icon = largeIcon(n);
+        if (n.actions != null) {
+            for (Notification.Action a : n.actions) {
+                if (a == null || a.title == null || a.actionIntent == null) continue;
+                String t = a.title.toString().toLowerCase(java.util.Locale.ROOT);
+                for (String w : EXIT_WORDS) {
+                    if (t.contains(w)) {
+                        info.exit = a.actionIntent;
+                        break;
+                    }
+                }
+                if (info.exit != null) break;
+            }
+        }
         current = info;
         dispatch(info);
     }

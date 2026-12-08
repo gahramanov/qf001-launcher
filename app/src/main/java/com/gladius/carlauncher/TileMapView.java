@@ -20,11 +20,13 @@ import java.io.InputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.net.URLEncoder;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ExecutorService;
@@ -65,6 +67,16 @@ final class TileMapView extends View {
     private boolean hasBearing;
     private int zoom = 16;
     private int accent = Prefs.DEFAULT_ACCENT;
+
+    private float anchorX = 0.5f, anchorY = 0.6f;
+    private final List<GlassPanel> backdrops = new ArrayList<>();
+    private boolean forBackdrop;
+    private final Runnable refreshBackdrops = new Runnable() {
+        @Override
+        public void run() {
+            for (GlassPanel g : backdrops) g.refreshBackdrop();
+        }
+    };
 
     private final Paint bmp = new Paint(Paint.FILTER_BITMAP_FLAG);
     private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -130,6 +142,31 @@ final class TileMapView extends View {
         invalidate();
     }
 
+    /** Where the car sits on the map, as a fraction of the width and height. */
+    void setAnchor(float fx, float fy) {
+        anchorX = fx;
+        anchorY = fy;
+        invalidate();
+    }
+
+    void addBackdrop(GlassPanel g) {
+        if (!backdrops.contains(g)) backdrops.add(g);
+    }
+
+    void removeBackdrop(GlassPanel g) {
+        backdrops.remove(g);
+    }
+
+    /** Draws the map into a glass panel's blurred copy. */
+    void drawForBackdrop(Canvas c) {
+        forBackdrop = true;
+        try {
+            onDraw(c);
+        } finally {
+            forBackdrop = false;
+        }
+    }
+
     void setZoom(int z) {
         zoom = Math.max(3, Math.min(18, z));
         invalidate();
@@ -152,7 +189,7 @@ final class TileMapView extends View {
         double wx = (lon + 180.0) / 360.0 * n * ts;
         double latR = Math.toRadians(lat);
         double wy = (1.0 - Math.log(Math.tan(latR) + 1.0 / Math.cos(latR)) / Math.PI) / 2.0 * n * ts;
-        float cx = w / 2f, cy = h * 0.6f;
+        float cx = w * anchorX, cy = h * anchorY;
         double left = wx - cx, top = wy - cy;
         int tx0 = (int) Math.floor(left / ts), ty0 = (int) Math.floor(top / ts);
         int tx1 = (int) Math.floor((left + w) / ts), ty1 = (int) Math.floor((top + h) / ts);
@@ -179,6 +216,10 @@ final class TileMapView extends View {
         String credit = STYLE_CARTO.equals(style)
                 ? "© OpenStreetMap contributors © CARTO" : "© OpenStreetMap contributors";
         c.drawText(credit, w / 2f, h - 4f * scale, txt);
+        if (!forBackdrop && !backdrops.isEmpty()) {
+            removeCallbacks(refreshBackdrops);
+            post(refreshBackdrops);
+        }
     }
 
     private void drawMarker(Canvas c, float cx, float cy) {

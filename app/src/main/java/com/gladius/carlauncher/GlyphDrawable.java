@@ -68,6 +68,7 @@ final class GlyphDrawable extends Drawable {
         def("chev", "M9 18L15 12L9 6", null);
         def("check", "M20 6L9 17L4 12", null);
         def("plus", "M12 5v14 M5 12h14", null);
+        def("x", "M18 6L6 18 M6 6L18 18", null);
     }
 
     private static void def(String name, String stroke, String fill) {

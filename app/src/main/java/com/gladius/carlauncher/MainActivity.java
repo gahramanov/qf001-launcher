@@ -5,6 +5,11 @@ import android.app.Activity;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
+import android.graphics.Canvas;
+import android.graphics.LinearGradient;
+import android.graphics.Paint;
+import android.graphics.RadialGradient;
+import android.graphics.Shader;
 import android.graphics.BitmapFactory;
 import android.graphics.drawable.GradientDrawable;
 import android.location.GnssStatus;
@@ -57,7 +62,7 @@ public class MainActivity extends Activity implements MediaHub.Listener, NotifLi
     private TileMapView map;
     private TextView speedText, headingText, pillText;
     private View pill;
-    private LinearLayout navBox;
+    private View navBox;
     private FrameLayout navIconBox;
     private ImageView navIcon;
     private TextView navTitle, navText, navEta;
@@ -71,6 +76,12 @@ public class MainActivity extends Activity implements MediaHub.Listener, NotifLi
 
     // radio card
     private TextView rStatus, rTitle, rSub;
+
+    // glass layout only
+    private boolean glass;
+    private TextView headingBig;
+    private CompassView compassView;
+    private View navExit;
 
     private MediaHub media;
     private MediaController music, radio;
@@ -227,10 +238,18 @@ public class MainActivity extends Activity implements MediaHub.Listener, NotifLi
         root.removeAllViews();
         stage = new FrameLayout(this);
         root.addView(stage, new FrameLayout.LayoutParams(Ui.px(W), Ui.px(H), Gravity.CENTER));
-        buildSidebar();
-        buildMap();
-        buildMusic();
-        buildRadio();
+        glass = Prefs.LAYOUT_GLASS.equals(Prefs.layout(this));
+        headingBig = null;
+        compassView = null;
+        navExit = null;
+        if (glass) {
+            buildGlass();
+        } else {
+            buildSidebar();
+            buildMap();
+            buildMusic();
+            buildRadio();
+        }
         onNav(NotifListener.current);
         renderMusic();
         renderRadio();
@@ -241,6 +260,371 @@ public class MainActivity extends Activity implements MediaHub.Listener, NotifLi
         }
         checkGps();
     }
+
+
+    // ------------------------------------------------------------ glass layout
+
+    private void buildGlass() {
+        map = new TileMapView(this);
+        map.setAccent(accent);
+        map.setAnchor(400f / W, 0.62f);
+        stage.addView(map, Ui.at(0, 0, W, H));
+        map.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                openCardApp(Prefs.navPkg(MainActivity.this));
+            }
+        });
+        stage.addView(shadeView(), Ui.at(0, 0, W, H));
+        buildGlassDock();
+        buildGlassNav();
+        buildGlassMusic();
+        buildGlassRadio();
+        buildGlassCompass();
+    }
+
+    /** Soft coloured light over the map, so the glass panels have something to catch. */
+    private View shadeView() {
+        return new View(this) {
+            private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+
+            private void glow(Canvas c, float x, float y, float r, int color) {
+                p.setShader(new RadialGradient(x, y, r, color, 0x00000000, Shader.TileMode.CLAMP));
+                c.drawCircle(x, y, r, p);
+            }
+
+            @Override
+            protected void onDraw(Canvas c) {
+                float w = getWidth(), h = getHeight();
+                glow(c, w * 0.88f, h * 0.32f, w * 0.42f, 0x475E5CE6);
+                glow(c, w * 0.80f, h * 0.92f, w * 0.36f, Ui.alpha(accent, 0x33));
+                glow(c, w * 0.10f, h * 0.60f, w * 0.30f, 0x290A84FF);
+                p.setShader(new LinearGradient(0, 0, w, 0, new int[]{0x59000000, 0x00000000, 0x00000000, 0x59000000},
+                        new float[]{0f, 0.22f, 0.62f, 1f}, Shader.TileMode.CLAMP));
+                c.drawRect(0, 0, w, h, p);
+                p.setShader(null);
+            }
+        };
+    }
+
+    private void buildGlassDock() {
+        GlassPanel dock = new GlassPanel(this, map, 30);
+        stage.addView(dock, Ui.at(14, 14, 80, 536));
+        for (int i = 0; i < Prefs.SLOTS; i++) {
+            final int slot = i;
+            SidebarButtonView v = new SidebarButtonView(this);
+            v.bindSlot(i);
+            v.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View x) {
+                    openSlot(slot);
+                }
+            });
+            v.setOnLongClickListener(new View.OnLongClickListener() {
+                @Override
+                public boolean onLongClick(View x) {
+                    editSlot(slot);
+                    return true;
+                }
+            });
+            Ui.pressable(v);
+            dock.addView(v, Ui.at(12, 14 + i * 70, 56, 56));
+            slotViews[i] = v;
+            View mark = new View(this);
+            mark.setBackground(Ui.oval(0xFFFFFFFF));
+            dock.addView(mark, Ui.at(37.5f, 14 + i * 70 + 60, 5, 5));
+            slotMarks[i] = mark;
+        }
+        updateMarks();
+        FrameLayout apps = new FrameLayout(this);
+        GradientDrawable ab = Ui.oval(0x24FFFFFF);
+        ab.setStroke(Math.max(1, Ui.px(1)), 0x2EFFFFFF);
+        apps.setBackground(ab);
+        apps.addView(Ui.glyph(this, "apps", 0xFFFFFFFF, 50, 22), Ui.fill());
+        apps.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                startActivity(new Intent(MainActivity.this, AppDrawerActivity.class));
+            }
+        });
+        apps.setOnLongClickListener(new View.OnLongClickListener() {
+            @Override
+            public boolean onLongClick(View v) {
+                startActivity(new Intent(MainActivity.this, SettingsActivity.class));
+                return true;
+            }
+        });
+        Ui.pressable(apps);
+        dock.addView(apps, Ui.at(15, 536 - 14 - 50, 50, 50));
+    }
+
+    private void buildGlassNav() {
+        // Shown while not navigating
+        GlassPanel pl = new GlassPanel(this, map, 26);
+        LinearLayout pr = Ui.row(this);
+        Ui.pad(pr, 16, 13, 20, 13);
+        pr.addView(Ui.glyph(this, "nav", accent, 20, 18), Ui.ll(20, 20));
+        pillText = Ui.text(this, 15, 0xFFFFFFFF, Ui.semibold);
+        String navLabel = Apps.label(this, Prefs.navPkg(this));
+        pillText.setText(navLabel == null ? "Tap the map to navigate" : "Tap the map to open " + navLabel);
+        pr.addView(pillText, Ui.margins(Ui.ll(Ui.WRAP, Ui.WRAP), 10, 0, 0, 0));
+        pl.addView(pr, new FrameLayout.LayoutParams(Ui.WRAP, Ui.WRAP));
+        stage.addView(pl, Ui.at(108, 14, Ui.WRAP, Ui.WRAP));
+        pill = pl;
+
+        // Next turn
+        GlassPanel nb = new GlassPanel(this, map, 28);
+        LinearLayout row = Ui.row(this);
+        Ui.pad(row, 17, 0, 18, 0);
+        navIconBox = new FrameLayout(this);
+        navIconBox.setBackground(Ui.vgrad(0xFF34C759, 0xFF1F9E45, 20));
+        navIcon = new ImageView(this);
+        navIcon.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        Ui.pad(navIcon, 10, 10, 10, 10);
+        navIconBox.addView(navIcon, Ui.fill());
+        row.addView(navIconBox, Ui.ll(66, 66));
+        LinearLayout tc = Ui.col(this);
+        navTitle = Ui.text(this, 32, 0xFFFFFFFF, Ui.bold);
+        navText = Ui.text(this, 16, 0xD9FFFFFF, Ui.medium);
+        tc.addView(navTitle);
+        tc.addView(navText, Ui.margins(Ui.ll(Ui.WRAP, Ui.WRAP), 0, 6, 0, 0));
+        row.addView(tc, Ui.margins(Ui.ll(0, Ui.WRAP, 1), 16, 0, 0, 0));
+        nb.addView(row, Ui.fill());
+        nb.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                NotifListener.NavInfo n = NotifListener.current;
+                openCardApp(n != null ? n.pkg : Prefs.navPkg(MainActivity.this));
+            }
+        });
+        stage.addView(nb, Ui.at(108, 14, 430, 100));
+        navBox = nb;
+
+        // Arrival / time / distance, with the navigation app's own exit button
+        GlassPanel eta = new GlassPanel(this, map, 26);
+        LinearLayout er = Ui.row(this);
+        Ui.pad(er, 22, 0, 9, 0);
+        navEta = Ui.text(this, 17, 0xFFFFFFFF, Ui.semibold);
+        navEta.setMaxWidth(Ui.px(360));
+        er.addView(navEta, Ui.margins(Ui.ll(Ui.WRAP, Ui.WRAP), 0, 0, 14, 0));
+        FrameLayout exit = new FrameLayout(this);
+        exit.setBackground(Ui.oval(accent));
+        exit.addView(Ui.glyph(this, "x", 0xFFFFFFFF, 34, 14), Ui.fill());
+        exit.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                NotifListener.NavInfo n = NotifListener.current;
+                if (n == null || n.exit == null) return;
+                try {
+                    n.exit.send();
+                } catch (Exception ignored) {
+                }
+            }
+        });
+        Ui.pressable(exit);
+        er.addView(exit, Ui.ll(34, 34));
+        eta.addView(er, new FrameLayout.LayoutParams(Ui.WRAP, Ui.MATCH));
+        stage.addView(eta, Ui.at(196, 494, Ui.WRAP, 52));
+        navEtaBox = eta;
+        navExit = exit;
+
+        // Speed
+        GlassPanel sp = new GlassPanel(this, map, 41);
+        LinearLayout sc = Ui.col(this);
+        sc.setGravity(Gravity.CENTER);
+        speedText = Ui.text(this, 32, 0xFFFFFFFF, Ui.bold);
+        speedText.setGravity(Gravity.CENTER);
+        TextView unit = Ui.text(this, 10, 0xB3FFFFFF, Ui.bold);
+        unit.setLetterSpacing(0.1f);
+        unit.setText("KM/H");
+        sc.addView(speedText);
+        sc.addView(unit, Ui.margins(Ui.ll(Ui.WRAP, Ui.WRAP), 0, 2, 0, 0));
+        sp.addView(sc, new FrameLayout.LayoutParams(Ui.WRAP, Ui.WRAP, Gravity.CENTER));
+        sp.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                onChipClick();
+            }
+        });
+        stage.addView(sp, Ui.at(108, 464, 82, 82));
+    }
+
+    private void buildGlassMusic() {
+        GlassPanel card = new GlassPanel(this, map, 28);
+        stage.addView(card, Ui.at(700, 14, 310, 270));
+        LinearLayout col = Ui.col(this);
+        Ui.pad(col, 18, 18, 18, 14);
+        card.addView(col, Ui.fill());
+
+        LinearLayout top = Ui.row(this);
+        art = new ImageView(this);
+        GradientDrawable ap = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                new int[]{Ui.lighten(accent, 0.2f), 0xFF5E2BFF});
+        ap.setCornerRadius(Ui.px(20));
+        art.setBackground(ap);
+        art.setClipToOutline(true);
+        top.addView(art, Ui.ll(104, 104));
+        LinearLayout tc = Ui.col(this);
+        mSource = Ui.text(this, 11, accent, Ui.bold);
+        mSource.setLetterSpacing(0.04f);
+        mTitle = Ui.text(this, 22, 0xFFFFFFFF, Ui.bold);
+        mArtist = Ui.text(this, 14, 0xB8FFFFFF, Ui.regular);
+        tc.addView(mSource);
+        tc.addView(mTitle, Ui.margins(Ui.ll(Ui.MATCH, Ui.WRAP), 0, 7, 0, 0));
+        tc.addView(mArtist, Ui.margins(Ui.ll(Ui.MATCH, Ui.WRAP), 0, 4, 0, 0));
+        top.addView(tc, Ui.margins(Ui.ll(0, Ui.WRAP, 1), 14, 0, 0, 0));
+        top.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                if (!NotifListener.isEnabled(MainActivity.this)) {
+                    SettingsActivity.openNotificationAccess(MainActivity.this);
+                    return;
+                }
+                openCardApp(music != null ? music.getPackageName() : Prefs.musicPkg(MainActivity.this));
+            }
+        });
+        col.addView(top, Ui.ll(Ui.MATCH, Ui.WRAP));
+        col.addView(Ui.spacer(this), Ui.ll(Ui.MATCH, 0, 1));
+
+        mBar = new ProgressBarView(this, 0xFFFFFFFF, false);
+        col.addView(mBar, Ui.ll(Ui.MATCH, 14));
+        LinearLayout times = Ui.row(this);
+        mPos = Ui.text(this, 11.5f, 0x99FFFFFF, Ui.semibold);
+        mDur = Ui.text(this, 11.5f, 0x99FFFFFF, Ui.semibold);
+        times.addView(mPos);
+        times.addView(Ui.spacer(this), Ui.ll(0, 1, 1));
+        times.addView(mDur);
+        col.addView(times, Ui.margins(Ui.ll(Ui.MATCH, Ui.WRAP), 0, 4, 0, 0));
+        col.addView(Ui.spacer(this), Ui.ll(Ui.MATCH, 0, 1));
+
+        LinearLayout ctl = Ui.row(this);
+        ImageView prev = Ui.glyph(this, "prev", 0xFFFFFFFF, 52, 26);
+        ImageView next = Ui.glyph(this, "next", 0xFFFFFFFF, 52, 26);
+        FrameLayout play = new FrameLayout(this);
+        play.setBackground(Ui.oval(0xFFFFFFFF));
+        mPlay = Ui.glyph(this, "play", 0xFF111111, 56, 24);
+        play.addView(mPlay, Ui.fill());
+        ctl.addView(Ui.spacer(this), Ui.ll(0, 1, 1));
+        ctl.addView(prev, Ui.ll(52, 52));
+        ctl.addView(Ui.spacer(this), Ui.ll(0, 1, 1));
+        ctl.addView(play, Ui.ll(56, 56));
+        ctl.addView(Ui.spacer(this), Ui.ll(0, 1, 1));
+        ctl.addView(next, Ui.ll(52, 52));
+        ctl.addView(Ui.spacer(this), Ui.ll(0, 1, 1));
+        col.addView(ctl, Ui.ll(Ui.MATCH, Ui.WRAP));
+        Ui.pressable(prev);
+        Ui.pressable(play);
+        Ui.pressable(next);
+        prev.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                if (music != null) music.getTransportControls().skipToPrevious();
+                else mediaKey(KeyEvent.KEYCODE_MEDIA_PREVIOUS);
+            }
+        });
+        next.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                if (music != null) music.getTransportControls().skipToNext();
+                else mediaKey(KeyEvent.KEYCODE_MEDIA_NEXT);
+            }
+        });
+        play.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                togglePlay();
+            }
+        });
+    }
+
+    private void buildGlassRadio() {
+        GlassPanel card = new GlassPanel(this, map, 28);
+        stage.addView(card, Ui.at(700, 296, 149, 254));
+        LinearLayout col = Ui.col(this);
+        Ui.pad(col, 16, 16, 16, 16);
+        card.addView(col, Ui.fill());
+        col.addView(widgetLabel("radio", "Radio"));
+        rTitle = Ui.text(this, 30, 0xFFFFFFFF, Ui.bold);
+        rSub = Ui.text(this, 12.5f, 0xB3FFFFFF, Ui.regular);
+        rSub.setSingleLine(false);
+        rSub.setMaxLines(2);
+        rStatus = Ui.text(this, 11, 0x99FFFFFF, Ui.semibold);
+        col.addView(rTitle, Ui.margins(Ui.ll(Ui.MATCH, Ui.WRAP), 0, 16, 0, 0));
+        col.addView(rSub, Ui.margins(Ui.ll(Ui.MATCH, Ui.WRAP), 0, 6, 0, 0));
+        col.addView(Ui.spacer(this), Ui.ll(Ui.MATCH, 0, 1));
+        LinearLayout btns = Ui.row(this);
+        View prev = glassButton("prev");
+        View next = glassButton("next");
+        btns.addView(prev, Ui.margins(Ui.ll(0, 48, 1), 0, 0, 4, 0));
+        btns.addView(next, Ui.margins(Ui.ll(0, 48, 1), 4, 0, 0, 0));
+        col.addView(btns, Ui.ll(Ui.MATCH, Ui.WRAP));
+        prev.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                if (radio != null) radio.getTransportControls().skipToPrevious();
+                else openRadio();
+            }
+        });
+        next.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                if (radio != null) radio.getTransportControls().skipToNext();
+                else openRadio();
+            }
+        });
+        card.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                openRadio();
+            }
+        });
+    }
+
+    private void buildGlassCompass() {
+        GlassPanel card = new GlassPanel(this, map, 28);
+        stage.addView(card, Ui.at(861, 296, 149, 254));
+        LinearLayout col = Ui.col(this);
+        col.setGravity(Gravity.CENTER_HORIZONTAL);
+        Ui.pad(col, 16, 16, 16, 14);
+        card.addView(col, Ui.fill());
+        col.addView(widgetLabel("gps", "Heading"), Ui.ll(Ui.MATCH, Ui.WRAP));
+        compassView = new CompassView(this, accent);
+        col.addView(compassView, Ui.margins(Ui.ll(96, 96), 0, 10, 0, 0));
+        headingBig = Ui.text(this, 24, 0xFFFFFFFF, Ui.bold);
+        headingBig.setGravity(Gravity.CENTER);
+        headingText = Ui.text(this, 12, 0xB3FFFFFF, Ui.semibold);
+        headingText.setGravity(Gravity.CENTER);
+        headingText.setSingleLine(false);
+        headingText.setMaxLines(2);
+        col.addView(headingBig, Ui.margins(Ui.ll(Ui.MATCH, Ui.WRAP), 0, 8, 0, 0));
+        col.addView(headingText, Ui.margins(Ui.ll(Ui.MATCH, Ui.WRAP), 0, 5, 0, 0));
+        card.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                onChipClick();
+            }
+        });
+    }
+
+    private LinearLayout widgetLabel(String glyph, String text) {
+        LinearLayout r = Ui.row(this);
+        r.addView(Ui.glyph(this, glyph, 0xB3FFFFFF, 14, 13), Ui.ll(14, 14));
+        TextView t = Ui.text(this, 11, 0xB3FFFFFF, Ui.bold);
+        t.setLetterSpacing(0.04f);
+        t.setText(text);
+        r.addView(t, Ui.margins(Ui.ll(Ui.WRAP, Ui.WRAP), 6, 0, 0, 0));
+        return r;
+    }
+
+    private View glassButton(String glyph) {
+        FrameLayout b = new FrameLayout(this);
+        b.setBackground(Ui.roundStroke(0x24FFFFFF, 16, 0x1FFFFFFF, 1));
+        b.addView(Ui.glyph(this, glyph, 0xFFFFFFFF, 48, 18), Ui.fill());
+        Ui.pressable(b);
+        return b;
+    }
+
+    // ------------------------------------------------------------ cards layout
 
     private void buildSidebar() {
         View bg = new View(this);
@@ -337,40 +721,41 @@ public class MainActivity extends Activity implements MediaHub.Listener, NotifLi
         pill = pl;
 
         // Next-turn card, filled from the navigation app's notification
-        navBox = Ui.row(this);
-        navBox.setBackground(Ui.roundStroke(0xEB0E0F13, 16, 0x14FFFFFF, 1));
-        Ui.pad(navBox, 14, 14, 16, 14);
+        LinearLayout nbx = Ui.row(this);
+        navBox = nbx;
+        nbx.setBackground(Ui.roundStroke(0xEB0E0F13, 16, 0x14FFFFFF, 1));
+        Ui.pad(nbx, 14, 14, 16, 14);
         navIconBox = new FrameLayout(this);
         navIconBox.setBackground(Ui.round(accent, 14));
         navIcon = new ImageView(this);
         navIcon.setScaleType(ImageView.ScaleType.FIT_CENTER);
         Ui.pad(navIcon, 9, 9, 9, 9);
         navIconBox.addView(navIcon, Ui.fill());
-        navBox.addView(navIconBox, Ui.ll(60, 60));
+        nbx.addView(navIconBox, Ui.ll(60, 60));
         LinearLayout tc = Ui.col(this);
         navTitle = Ui.text(this, 28, 0xFFFFFFFF, Ui.semibold);
         navText = Ui.text(this, 15, 0xFFD0D0D5, Ui.medium);
         tc.addView(navTitle);
         tc.addView(navText, Ui.margins(Ui.ll(Ui.WRAP, Ui.WRAP), 0, 6, 0, 0));
-        navBox.addView(tc, Ui.margins(Ui.ll(0, Ui.WRAP, 1), 14, 0, 8, 0));
+        nbx.addView(tc, Ui.margins(Ui.ll(0, Ui.WRAP, 1), 14, 0, 8, 0));
         View div = new View(this);
         div.setBackgroundColor(0x1AFFFFFF);
-        navBox.addView(div, Ui.ll(1, 40));
+        nbx.addView(div, Ui.ll(1, 40));
         navEta = Ui.text(this, 14, 0xFFC8C8CE, Ui.semibold);
         navEta.setSingleLine(false);
         navEta.setMaxLines(2);
         navEta.setGravity(Gravity.RIGHT);
         navEta.setMaxWidth(Ui.px(130));
-        navBox.addView(navEta, Ui.margins(Ui.ll(Ui.WRAP, Ui.WRAP), 12, 0, 0, 0));
+        nbx.addView(navEta, Ui.margins(Ui.ll(Ui.WRAP, Ui.WRAP), 12, 0, 0, 0));
         navEtaBox = div;
-        navBox.setOnClickListener(new View.OnClickListener() {
+        nbx.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 NotifListener.NavInfo n = NotifListener.current;
                 openCardApp(n != null ? n.pkg : Prefs.navPkg(MainActivity.this));
             }
         });
-        card.addView(navBox, Ui.at(14, 14, 512, Ui.WRAP));
+        card.addView(nbx, Ui.at(14, 14, 512, Ui.WRAP));
 
         // Speed badge
         FrameLayout badge = new FrameLayout(this);
@@ -645,6 +1030,7 @@ public class MainActivity extends Activity implements MediaHub.Listener, NotifLi
         if (n == null) {
             navBox.setVisibility(View.GONE);
             pill.setVisibility(View.VISIBLE);
+            if (glass && navEtaBox != null) navEtaBox.setVisibility(View.GONE);
             return;
         }
         pill.setVisibility(View.GONE);
@@ -660,7 +1046,8 @@ public class MainActivity extends Activity implements MediaHub.Listener, NotifLi
         boolean eta = !TextUtils.isEmpty(n.sub);
         navEta.setText(eta ? n.sub : "");
         navEta.setVisibility(eta ? View.VISIBLE : View.GONE);
-        navEtaBox.setVisibility(eta ? View.VISIBLE : View.GONE);
+        navEtaBox.setVisibility(eta || (glass && n.exit != null) ? View.VISIBLE : View.GONE);
+        if (navExit != null) navExit.setVisibility(n.exit != null ? View.VISIBLE : View.GONE);
         if (n.icon != null) {
             navIcon.setImageBitmap(n.icon);
         } else {
@@ -867,7 +1254,7 @@ public class MainActivity extends Activity implements MediaHub.Listener, NotifLi
             rStatus.setText("Not set");
         } else {
             rTitle.setText(lab);
-            rSub.setText("Tap Open to start the radio");
+            rSub.setText(glass ? "Tap to open the radio" : "Tap Open to start the radio");
             rStatus.setText("");
         }
     }
@@ -976,7 +1363,21 @@ public class MainActivity extends Activity implements MediaHub.Listener, NotifLi
         else if (!locationEnabled()) s = "Location is off \u00B7 tap here";
         else if (satsSeen > 0) s = "Searching GPS \u00B7 " + satsUsed + "/" + satsSeen + " satellites";
         else s = "Searching GPS";
-        headingText.setText(s);
+        showHeading("", s);
+        if (compassView != null) compassView.setBearing(lastBearing, false);
+    }
+
+    /** Big text is the heading (empty if unknown); small text is status or altitude. */
+    private void showHeading(String big, String small) {
+        if (headingText == null) return;
+        if (headingBig != null) {
+            headingBig.setText(big.length() == 0 ? "--" : big);
+            headingText.setText(small);
+        } else if (big.length() == 0) {
+            headingText.setText(small);
+        } else {
+            headingText.setText(small.length() == 0 ? big : big + " · " + small);
+        }
     }
 
     private void onChipClick() {
@@ -1005,6 +1406,9 @@ public class MainActivity extends Activity implements MediaHub.Listener, NotifLi
             } else if (prevGps != null) {
                 // Some units leave out the speed: work it out from the last two fixes.
                 double dt = (l.getElapsedRealtimeNanos() - prevGps.getElapsedRealtimeNanos()) / 1e9;
+                if (l.getElapsedRealtimeNanos() == 0 || prevGps.getElapsedRealtimeNanos() == 0) {
+                    dt = (l.getTime() - prevGps.getTime()) / 1000.0;
+                }
                 if (dt > 0.5 && dt < 10) speed = (float) (prevGps.distanceTo(l) / dt);
             }
             if (speed < 0) speed = 0f;
@@ -1020,21 +1424,25 @@ public class MainActivity extends Activity implements MediaHub.Listener, NotifLi
         if (gps && (prevBearingFix == null || prevBearingFix.distanceTo(l) > 8)) prevBearingFix = l;
         if (map == null) return;
         map.setLocation(l.getLatitude(), l.getLongitude(), lastBearing, bearingKnown);
+        if (compassView != null) compassView.setBearing(lastBearing, bearingKnown);
         if (!gps) {
             speedText.setText("--");
-            headingText.setText("Approximate position \u00B7 searching GPS");
+            showHeading("", "Approximate position · searching GPS");
             return;
         }
         speedText.setText(String.valueOf(Math.round(speed * 3.6f)));
-        StringBuilder sb = new StringBuilder();
-        if (bearingKnown) {
-            sb.append(compass(lastBearing)).append(' ').append(Math.round((lastBearing + 360) % 360) % 360).append('\u00B0');
-        } else {
-            sb.append("GPS fix");
-            if (satsUsed > 0) sb.append(" \u00B7 ").append(satsUsed).append(" satellites");
+        String big = bearingKnown
+                ? compass(lastBearing) + " " + (Math.round((lastBearing + 360) % 360) % 360) + "°" : "";
+        StringBuilder small = new StringBuilder();
+        if (!bearingKnown) {
+            small.append("GPS fix");
+            if (satsUsed > 0) small.append(" · ").append(satsUsed).append(" satellites");
         }
-        if (l.hasAltitude()) sb.append(" \u00B7 ALT ").append(Math.round(l.getAltitude())).append(" m");
-        headingText.setText(sb.toString());
+        if (l.hasAltitude()) {
+            if (small.length() > 0) small.append(" · ");
+            small.append("ALT ").append(Math.round(l.getAltitude())).append(" m");
+        }
+        showHeading(big, small.toString());
     }
 
     private static String compass(float deg) {
