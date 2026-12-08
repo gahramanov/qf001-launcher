@@ -475,26 +475,6 @@ public class MainActivity extends Activity implements MediaHub.Listener, NotifLi
             slotMarks[i] = mark;
         }
         updateMarks();
-        float areaTop = 14 + Prefs.SLOTS * 70;
-        if (Prefs.showCarButton(this)) {
-            View carBtn = CarActivity.carButton(this, accent);
-            carBtn.setOnClickListener(new View.OnClickListener() {
-                @Override
-                public void onClick(View x) {
-                    openCar();
-                }
-            });
-            carBtn.setOnLongClickListener(new View.OnLongClickListener() {
-                @Override
-                public boolean onLongClick(View x) {
-                    startActivity(new Intent(MainActivity.this, SettingsActivity.class));
-                    return true;
-                }
-            });
-            Ui.pressable(carBtn);
-            dock.addView(carBtn, Ui.at(12, areaTop, 56, 56));
-            areaTop += 70;
-        }
         // The whole empty lower part of the dock is the app grid button,
         // so a slightly missed tap never falls through to the map.
         FrameLayout appsArea = new FrameLayout(this);
@@ -521,6 +501,7 @@ public class MainActivity extends Activity implements MediaHub.Listener, NotifLi
             }
         });
         Ui.pressable(appsArea);
+        float areaTop = 14 + Prefs.SLOTS * 70;
         dock.addView(appsArea, Ui.at(0, areaTop, 80, 536 - areaTop));
     }
 
@@ -821,18 +802,6 @@ public class MainActivity extends Activity implements MediaHub.Listener, NotifLi
             slotMarks[i] = mark;
         }
         updateMarks();
-
-        if (Prefs.showCarButton(this)) {
-            View carBtn = CarActivity.carButton(this, accent);
-            carBtn.setOnClickListener(new View.OnClickListener() {
-                @Override
-                public void onClick(View x) {
-                    openCar();
-                }
-            });
-            Ui.pressable(carBtn);
-            stage.addView(carBtn, Ui.at(16, 14 + Prefs.SLOTS * 78, 64, 64));
-        }
 
         FrameLayout apps = new FrameLayout(this);
         GradientDrawable ab = Ui.oval(0xFF1F2228);
@@ -1136,11 +1105,6 @@ public class MainActivity extends Activity implements MediaHub.Listener, NotifLi
             Prefs.setLastSlot(this, slot);
             updateMarks();
         }
-    }
-
-    private void openCar() {
-        startActivity(new Intent(this, CarActivity.class));
-        overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out);
     }
 
     private void editSlot(int slot) {

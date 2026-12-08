@@ -69,12 +69,6 @@ final class GlyphDrawable extends Drawable {
         def("check", "M20 6L9 17L4 12", null);
         def("plus", "M12 5v14 M5 12h14", null);
         def("x", "M18 6L6 18 M6 6L18 18", null);
-        def("wifi", "M5 12.55a11 11 0 0 1 14.08 0 M1.42 9a16 16 0 0 1 21.16 0 M8.53 16.11a6 6 0 0 1 6.95 0 M12 20h0.01", null);
-        def("monitor", "M4 3h16a2 2 0 0 1 2 2v10a2 2 0 0 1 -2 2H4a2 2 0 0 1 -2 -2V5a2 2 0 0 1 2 -2z M8 21h8 M12 17v4", null);
-        def("volume", "M11 5L6 9H2v6h4l5 4z M19.07 4.93a10 10 0 0 1 0 14.14 M15.54 8.46a5 5 0 0 1 0 7.07", null);
-        def("rotate", "M23 4v6h-6 M20.49 15a9 9 0 1 1 -2.12 -9.36L23 10", null);
-        def("image", "M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1 -2 2H5a2 2 0 0 1 -2 -2V5a2 2 0 0 1 2 -2z "
-                + "M7 8.5a1.5 1.5 0 1 0 3 0a1.5 1.5 0 1 0 -3 0 M21 15l-5 -5L5 21", null);
         def("sun", "M7 12a5 5 0 1 0 10 0a5 5 0 1 0 -10 0 M12 1v2 M12 21v2 M4.22 4.22l1.42 1.42 "
                 + "M18.36 18.36l1.42 1.42 M1 12h2 M21 12h2 M4.22 19.78l1.42 -1.42 M18.36 5.64l1.42 -1.42", null);
         def("moon", "M21 12.79A9 9 0 1 1 11.21 3A7 7 0 0 0 21 12.79z", null);

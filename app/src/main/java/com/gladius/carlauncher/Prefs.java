@@ -241,42 +241,4 @@ final class Prefs {
         sp(c).edit().putString("carto_key", key == null ? "" : key.trim()).apply();
         bump(c);
     }
-    // ---- my car page ----
-
-    static final String DEFAULT_CAR_NAME = "Alfa 159";
-
-    static String carName(Context c) {
-        String n = sp(c).getString("car_name", DEFAULT_CAR_NAME);
-        return n == null || n.trim().length() == 0 ? DEFAULT_CAR_NAME : n.trim();
-    }
-
-    static void setCarName(Context c, String name) {
-        sp(c).edit().putString("car_name", name == null ? "" : name.trim()).apply();
-    }
-
-    static boolean showCarButton(Context c) {
-        return sp(c).getBoolean("car_button", true);
-    }
-
-    static void setShowCarButton(Context c, boolean on) {
-        sp(c).edit().putBoolean("car_button", on).apply();
-        bump(c);
-    }
-
-    static boolean carAuto(Context c) {
-        return sp(c).getBoolean("car_auto", true);
-    }
-
-    static void setCarAuto(Context c, boolean on) {
-        sp(c).edit().putBoolean("car_auto", on).apply();
-    }
-
-    static String camPkg(Context c) {
-        String s = sp(c).getString("cam_pkg", "");
-        return s == null ? "" : s;
-    }
-
-    static void setCamPkg(Context c, String pkg) {
-        sp(c).edit().putString("cam_pkg", pkg == null ? "" : pkg).apply();
-    }
 }
