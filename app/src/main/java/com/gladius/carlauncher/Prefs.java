@@ -196,4 +196,25 @@ final class Prefs {
         sp(c).edit().putString(key, pkg == null ? "" : pkg).apply();
         bump(c);
     }
+
+    // ---- map ----
+
+    static String mapStyle(Context c) {
+        return sp(c).getString("map_style", TileMapView.STYLE_OSM_DARK);
+    }
+
+    static void setMapStyle(Context c, String style) {
+        sp(c).edit().putString("map_style", style).apply();
+        bump(c);
+    }
+
+    static String cartoKey(Context c) {
+        String k = sp(c).getString("carto_key", "");
+        return k == null ? "" : k.trim();
+    }
+
+    static void setCartoKey(Context c, String key) {
+        sp(c).edit().putString("carto_key", key == null ? "" : key.trim()).apply();
+        bump(c);
+    }
 }

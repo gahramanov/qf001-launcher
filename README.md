@@ -67,7 +67,8 @@ adb shell cmd notification allow_listener com.gladius.carlauncher/com.gladius.ca
 
 ## Notes
 
-- Map tiles: CARTO Dark Matter, map data (c) OpenStreetMap contributors. Needs internet;
-  areas you have seen are cached on the unit.
+- Map: OpenStreetMap, darkened in the app (no key needed). In Settings > Map you can pick the light
+  style, or CARTO Dark Matter with a free key from carto.com/basemaps/apikey.
+  Needs internet; areas you have seen are cached on the unit.
 - Not included yet: tuning the radio directly through the QF MCU, and car data from the CAN bus.
 - Code: Java, no libraries. Package `com.gladius.carlauncher`, min Android 8, target Android 13.

@@ -3,6 +3,7 @@ package com.gladius.carlauncher;
 import android.Manifest;
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.content.DialogInterface;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.graphics.drawable.Drawable;
@@ -11,6 +12,7 @@ import android.os.Bundle;
 import android.provider.Settings;
 import android.view.Gravity;
 import android.view.View;
+import android.widget.EditText;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
@@ -22,7 +24,12 @@ public class SettingsActivity extends Activity {
 
     private static final int REQ_LOCATION = 11;
 
-    private LinearLayout slotsBox, accentBox, cardsBox, permsBox;
+    private LinearLayout slotsBox, accentBox, cardsBox, mapBox, permsBox;
+
+    private static final String[] MAP_STYLES = {
+            TileMapView.STYLE_OSM_DARK, TileMapView.STYLE_OSM, TileMapView.STYLE_CARTO};
+    private static final String[] MAP_STYLE_NAMES = {
+            "Dark (OpenStreetMap)", "Light (OpenStreetMap)", "Dark Matter (CARTO, needs key)"};
 
     @Override
     protected void onCreate(Bundle b) {
@@ -78,6 +85,16 @@ public class SettingsActivity extends Activity {
         cards.addView(cardsBox);
         rcol.addView(cards, Header.cardLp());
 
+        LinearLayout mapCard = Header.card(this, "MAP");
+        mapBox = Ui.col(this);
+        mapCard.addView(mapBox);
+        TextView mapHint = Ui.text(this, 12, 0xFF7F7F86, Ui.regular);
+        mapHint.setSingleLine(false);
+        mapHint.setText("The OpenStreetMap styles need no key. Dark Matter (CARTO) needs a free key "
+                + "from carto.com/basemaps/apikey.");
+        mapCard.addView(mapHint, Ui.margins(Ui.ll(Ui.MATCH, Ui.WRAP), 4, 6, 4, 4));
+        rcol.addView(mapCard, Header.cardLp());
+
         LinearLayout perms = Header.card(this, "PERMISSIONS");
         permsBox = Ui.col(this);
         perms.addView(permsBox);
@@ -102,7 +119,7 @@ public class SettingsActivity extends Activity {
         LinearLayout about = Header.card(this, "ABOUT");
         about.addView(infoText("Car Launcher " + version()));
         about.addView(infoText("Subhan Gahramanov (Gladius Agency)"));
-        about.addView(infoText("Map tiles © CARTO, map data © OpenStreetMap contributors"));
+        about.addView(infoText("Map data © OpenStreetMap contributors. Dark Matter tiles © CARTO."));
         rcol.addView(about, Header.cardLp());
     }
 
@@ -122,7 +139,97 @@ public class SettingsActivity extends Activity {
         fillSlots();
         fillAccent();
         fillCards();
+        fillMap();
         fillPerms();
+    }
+
+    private void fillMap() {
+        mapBox.removeAllViews();
+        String style = Prefs.mapStyle(this);
+        int idx = 0;
+        for (int i = 0; i < MAP_STYLES.length; i++) {
+            if (MAP_STYLES[i].equals(style)) idx = i;
+        }
+        final int current = idx;
+        mapBox.addView(valueRow("Map style", MAP_STYLE_NAMES[idx], new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                new AlertDialog.Builder(SettingsActivity.this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                        .setTitle("Map style")
+                        .setSingleChoiceItems(MAP_STYLE_NAMES, current, new DialogInterface.OnClickListener() {
+                            @Override
+                            public void onClick(DialogInterface d, int which) {
+                                d.dismiss();
+                                if (TileMapView.STYLE_CARTO.equals(MAP_STYLES[which])
+                                        && Prefs.cartoKey(SettingsActivity.this).length() == 0) {
+                                    askCartoKey();
+                                    return;
+                                }
+                                Prefs.setMapStyle(SettingsActivity.this, MAP_STYLES[which]);
+                                refresh();
+                            }
+                        })
+                        .setNegativeButton("Cancel", null)
+                        .show();
+            }
+        }));
+        mapBox.addView(Header.divider(this));
+        String key = Prefs.cartoKey(this);
+        mapBox.addView(valueRow("CARTO key", key.length() == 0 ? "Not set" : "Saved", new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                askCartoKey();
+            }
+        }));
+    }
+
+    private void askCartoKey() {
+        final EditText input = new EditText(this);
+        input.setSingleLine(true);
+        input.setHint("Paste your CARTO basemaps key");
+        input.setText(Prefs.cartoKey(this));
+        int p = Ui.px(20);
+        input.setPadding(p, p / 2, p, p / 2);
+        new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                .setTitle("CARTO key")
+                .setMessage("Free from carto.com/basemaps/apikey. Saving a key switches the map to Dark Matter.")
+                .setView(input)
+                .setPositiveButton("Save", new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface d, int which) {
+                        String k = input.getText().toString().trim();
+                        Prefs.setCartoKey(SettingsActivity.this, k);
+                        if (k.length() > 0) Prefs.setMapStyle(SettingsActivity.this, TileMapView.STYLE_CARTO);
+                        refresh();
+                    }
+                })
+                .setNeutralButton("Clear", new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface d, int which) {
+                        Prefs.setCartoKey(SettingsActivity.this, "");
+                        if (TileMapView.STYLE_CARTO.equals(Prefs.mapStyle(SettingsActivity.this))) {
+                            Prefs.setMapStyle(SettingsActivity.this, TileMapView.STYLE_OSM_DARK);
+                        }
+                        refresh();
+                    }
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    private View valueRow(String title, String value, View.OnClickListener l) {
+        LinearLayout r = Ui.row(this);
+        Ui.pad(r, 4, 12, 4, 12);
+        TextView t = Ui.text(this, 15, 0xFFE2E2E6, Ui.medium);
+        t.setText(title);
+        r.addView(t, Ui.margins(Ui.ll(0, Ui.WRAP, 1), 0, 0, 8, 0));
+        TextView v = Ui.text(this, 14, 0xFFB5B5BB, Ui.semibold);
+        v.setText(value);
+        r.addView(v);
+        r.addView(Ui.glyph(this, "chev", 0xFFB5B5BB, 20, 16), Ui.ll(20, 20));
+        r.setOnClickListener(l);
+        Ui.pressable(r);
+        return r;
     }
 
     // ---------------------------------------------------------------- sections

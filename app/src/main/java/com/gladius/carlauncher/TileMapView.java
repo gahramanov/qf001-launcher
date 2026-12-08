@@ -4,6 +4,8 @@ import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
+import android.graphics.ColorMatrix;
+import android.graphics.ColorMatrixColorFilter;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.Rect;
@@ -17,6 +19,7 @@ import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.net.URLEncoder;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.Comparator;
@@ -29,13 +32,18 @@ import java.util.concurrent.Executors;
 
 /**
  * North-up street map with the car position.
- * Tiles: CARTO "Dark Matter", map data (c) OpenStreetMap contributors.
+ * Styles: OpenStreetMap darkened in the app (default, no key), OpenStreetMap light,
+ * or CARTO Dark Matter (needs a free CARTO key). Map data (c) OpenStreetMap contributors.
  * Tiles are cached on disk, so areas you have driven work without internet.
  */
 final class TileMapView extends View {
-    private static final String[] SUB = {"a", "b", "c", "d"};
-    private static final String UA = "CarLauncher/1.0 (Android head unit)";
-    private static final ExecutorService POOL = Executors.newFixedThreadPool(4);
+    static final String STYLE_OSM_DARK = "osm_dark";
+    static final String STYLE_OSM = "osm";
+    static final String STYLE_CARTO = "carto";
+
+    private static final String UA =
+            "CarLauncher/1.1 (personal head unit launcher; github.com/gahramanov/qf001-launcher)";
+    private static final ExecutorService POOL = Executors.newFixedThreadPool(2);
     private static final LruCache<String, Bitmap> MEM = new LruCache<String, Bitmap>(
             (int) Math.min(Runtime.getRuntime().maxMemory() / 8, 48L * 1024 * 1024)) {
         @Override
@@ -49,6 +57,8 @@ final class TileMapView extends View {
 
     private final File dir;
     private final float scale;
+    private final String style;
+    private final String key;
     private double lat = 52.2297, lon = 21.0122;
     private float bearing;
     private boolean fix;
@@ -65,6 +75,13 @@ final class TileMapView extends View {
     TileMapView(Context c) {
         super(c);
         scale = Ui.s;
+        String k = Prefs.cartoKey(c);
+        String s = Prefs.mapStyle(c);
+        if (STYLE_CARTO.equals(s) && k.length() == 0) s = STYLE_OSM_DARK;
+        if (!STYLE_CARTO.equals(s) && !STYLE_OSM.equals(s)) s = STYLE_OSM_DARK;
+        style = s;
+        key = k;
+        if (STYLE_OSM_DARK.equals(style)) bmp.setColorFilter(darkFilter());
         dir = new File(c.getCacheDir(), "tiles");
         if (!dir.exists()) dir.mkdirs();
         txt.setColor(0x99FFFFFF);
@@ -78,6 +95,25 @@ final class TileMapView extends View {
                 }
             });
         }
+    }
+
+    /** Inverts lightness but keeps the colours' hue, like a browser "dark mode" for maps. */
+    private static ColorMatrixColorFilter darkFilter() {
+        ColorMatrix m = new ColorMatrix(new float[]{
+                -1, 0, 0, 0, 255,
+                0, -1, 0, 0, 255,
+                0, 0, -1, 0, 255,
+                0, 0, 0, 1, 0});
+        ColorMatrix hue180 = new ColorMatrix(new float[]{
+                -0.574f, 1.430f, 0.144f, 0, 0,
+                0.426f, 0.430f, 0.144f, 0, 0,
+                0.426f, 1.430f, -0.856f, 0, 0,
+                0, 0, 0, 1, 0});
+        ColorMatrix tint = new ColorMatrix();
+        tint.setScale(0.9f, 0.92f, 1.0f, 1f);
+        m.postConcat(hue180);
+        m.postConcat(tint);
+        return new ColorMatrixColorFilter(m);
     }
 
     void setAccent(int a) {
@@ -104,7 +140,7 @@ final class TileMapView extends View {
     }
 
     private boolean retina() {
-        return tileSize() > 320;
+        return STYLE_CARTO.equals(style) && tileSize() > 320;
     }
 
     @Override
@@ -121,25 +157,28 @@ final class TileMapView extends View {
         int tx0 = (int) Math.floor(left / ts), ty0 = (int) Math.floor(top / ts);
         int tx1 = (int) Math.floor((left + w) / ts), ty1 = (int) Math.floor((top + h) / ts);
         int max = (int) n;
+        boolean r2x = retina();
         for (int ty = ty0; ty <= ty1; ty++) {
             if (ty < 0 || ty >= max) continue;
             for (int tx = tx0; tx <= tx1; tx++) {
                 int x = ((tx % max) + max) % max;
-                String key = zoom + "/" + x + "/" + ty + (retina() ? "@2x" : "");
-                Bitmap b = MEM.get(key);
+                String k = style + "/" + zoom + "/" + x + "/" + ty + (r2x ? "@2x" : "");
+                Bitmap b = MEM.get(k);
                 int dl = (int) Math.round(tx * (double) ts - left);
                 int dt = (int) Math.round(ty * (double) ts - top);
                 if (b != null) {
                     dst.set(dl, dt, dl + ts, dt + ts);
                     c.drawBitmap(b, null, dst, bmp);
                 } else {
-                    request(zoom, x, ty, key);
+                    request(zoom, x, ty, k, r2x);
                 }
             }
         }
         drawMarker(c, cx, cy);
         txt.setTextSize(Math.max(8f, 9f * scale));
-        c.drawText("© OpenStreetMap contributors © CARTO", w / 2f, h - 4f * scale, txt);
+        String credit = STYLE_CARTO.equals(style)
+                ? "© OpenStreetMap contributors © CARTO" : "© OpenStreetMap contributors";
+        c.drawText(credit, w / 2f, h - 4f * scale, txt);
     }
 
     private void drawMarker(Canvas c, float cx, float cy) {
@@ -178,23 +217,36 @@ final class TileMapView extends View {
         c.restoreToCount(save);
     }
 
-    private void request(final int z, final int x, final int y, final String key) {
-        if (PENDING.contains(key)) return;
-        Long f = FAILED.get(key);
+    private String url(int z, int x, int y, boolean r2x) {
+        if (STYLE_CARTO.equals(style)) {
+            String k;
+            try {
+                k = URLEncoder.encode(key, "UTF-8");
+            } catch (Exception e) {
+                k = key;
+            }
+            return "https://basemaps.cartocdn.com/rastertiles/dark_all/" + z + "/" + x + "/" + y
+                    + (r2x ? "@2x" : "") + ".png?key=" + k;
+        }
+        return "https://tile.openstreetmap.org/" + z + "/" + x + "/" + y + ".png";
+    }
+
+    private void request(final int z, final int x, final int y, final String memKey, final boolean r2x) {
+        if (PENDING.contains(memKey)) return;
+        Long f = FAILED.get(memKey);
         if (f != null && SystemClock.elapsedRealtime() - f < 15000) return;
-        PENDING.add(key);
-        final boolean r2x = retina();
+        PENDING.add(memKey);
+        // Both OSM styles share the same downloaded tiles; only the drawing differs.
+        final String fileStyle = STYLE_CARTO.equals(style) ? "carto" : "osm";
         POOL.execute(new Runnable() {
             @Override
             public void run() {
                 Bitmap b = null;
-                File file = new File(dir, z + "_" + x + "_" + y + (r2x ? "@2x" : "") + ".png");
+                File file = new File(dir, fileStyle + "_" + z + "_" + x + "_" + y + (r2x ? "@2x" : "") + ".png");
                 try {
                     if (file.exists()) b = BitmapFactory.decodeFile(file.getAbsolutePath());
                     if (b == null) {
-                        String url = "https://" + SUB[(x + y) % SUB.length] + ".basemaps.cartocdn.com/dark_all/"
-                                + z + "/" + x + "/" + y + (r2x ? "@2x" : "") + ".png";
-                        byte[] data = download(url);
+                        byte[] data = download(url(z, x, y, r2x));
                         if (data != null) {
                             b = BitmapFactory.decodeByteArray(data, 0, data.length);
                             if (b != null) write(file, data);
@@ -204,12 +256,12 @@ final class TileMapView extends View {
                     b = null;
                 }
                 if (b != null) {
-                    MEM.put(key, b);
-                    FAILED.remove(key);
+                    MEM.put(memKey, b);
+                    FAILED.remove(memKey);
                 } else {
-                    FAILED.put(key, SystemClock.elapsedRealtime());
+                    FAILED.put(memKey, SystemClock.elapsedRealtime());
                 }
-                PENDING.remove(key);
+                PENDING.remove(memKey);
                 postInvalidate();
             }
         });
@@ -246,9 +298,15 @@ final class TileMapView extends View {
         }
     }
 
-    /** Keeps the disk cache under about 6000 tiles. */
+    /** Removes tiles from version 1.0 (watermarked) and keeps the cache under about 6000 tiles. */
     private void trimDisk() {
         File[] files = dir.listFiles();
+        if (files == null) return;
+        for (File f : files) {
+            String n = f.getName();
+            if (n.length() > 0 && Character.isDigit(n.charAt(0))) f.delete();
+        }
+        files = dir.listFiles();
         if (files == null || files.length < 6000) return;
         Arrays.sort(files, new Comparator<File>() {
             @Override
