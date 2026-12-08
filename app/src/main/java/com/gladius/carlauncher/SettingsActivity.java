@@ -593,7 +593,7 @@ public class SettingsActivity extends Activity {
             @Override
             public void onClick(View v) {
                 Toast.makeText(SettingsActivity.this, "Checking for updates...", Toast.LENGTH_SHORT).show();
-                Updater.check(SettingsActivity.this, true, new Updater.Callback() {
+                Updater.check(SettingsActivity.this, true, true, new Updater.Callback() {
                     @Override
                     public void onResult(String message) {
                         Toast.makeText(SettingsActivity.this, message, Toast.LENGTH_LONG).show();
