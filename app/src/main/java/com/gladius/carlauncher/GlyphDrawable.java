@@ -69,6 +69,17 @@ final class GlyphDrawable extends Drawable {
         def("check", "M20 6L9 17L4 12", null);
         def("plus", "M12 5v14 M5 12h14", null);
         def("x", "M18 6L6 18 M6 6L18 18", null);
+        def("sun", "M7 12a5 5 0 1 0 10 0a5 5 0 1 0 -10 0 M12 1v2 M12 21v2 M4.22 4.22l1.42 1.42 "
+                + "M18.36 18.36l1.42 1.42 M1 12h2 M21 12h2 M4.22 19.78l1.42 -1.42 M18.36 5.64l1.42 -1.42", null);
+        def("moon", "M21 12.79A9 9 0 1 1 11.21 3A7 7 0 0 0 21 12.79z", null);
+        def("cloud", "M18 10h-1.26A8 8 0 1 0 9 20h9a5 5 0 0 0 0 -10z", null);
+        def("rain", "M16 13v8 M8 13v8 M12 15v8 M20 16.58A5 5 0 0 0 18 7h-1.26A8 8 0 1 0 4 15.25", null);
+        def("drizzle", "M8 19v2 M8 13v2 M16 19v2 M16 13v2 M12 21v2 M12 15v2 "
+                + "M20 16.58A5 5 0 0 0 18 7h-1.26A8 8 0 1 0 4 15.25", null);
+        def("snow", "M20 17.58A5 5 0 0 0 18 8h-1.26A8 8 0 1 0 4 16.25 M8 16h0.01 M8 20h0.01 "
+                + "M12 18h0.01 M12 22h0.01 M16 16h0.01 M16 20h0.01", null);
+        def("storm", "M19 16.9A5 5 0 0 0 18 7h-1.26A8 8 0 1 0 5.12 16 M13 11l-4 6h6l-4 6", null);
+        def("fog", "M3 8h18 M5 12h14 M3 16h18 M7 20h10", null);
     }
 
     private static void def(String name, String stroke, String fill) {

@@ -30,6 +30,7 @@ import android.os.SystemClock;
 import android.provider.Settings;
 import android.service.notification.NotificationListenerService;
 import android.text.TextUtils;
+import android.text.format.DateFormat;
 import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.View;
@@ -41,6 +42,7 @@ import android.widget.TextView;
 import java.io.InputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.util.Calendar;
 import java.util.HashSet;
 import java.util.Locale;
 import java.util.Set;
@@ -61,7 +63,16 @@ public class MainActivity extends Activity implements MediaHub.Listener, NotifLi
     // map card
     private CarMap map;
     private boolean started, resumed;
-    private TextView speedText, headingText, pillText;
+    private TextView speedText, headingText;
+    private TextView clockText, dayText, dateText, tempText, condText;
+    private ImageView weatherIcon;
+    private int lastClockMinute = -1;
+    private final Runnable weatherDone = new Runnable() {
+        @Override
+        public void run() {
+            renderWeather();
+        }
+    };
     private View pill;
     private View navBox;
     private FrameLayout navIconBox;
@@ -112,7 +123,11 @@ public class MainActivity extends Activity implements MediaHub.Listener, NotifLi
         @Override
         public void run() {
             updateProgress();
-            if (++ticks % 2 == 0) checkGps();
+            if (++ticks % 2 == 0) {
+                checkGps();
+                updateClock();
+            }
+            if (ticks % 60 == 1) refreshWeather();
             h.postDelayed(this, 500);
         }
     };
@@ -321,6 +336,71 @@ public class MainActivity extends Activity implements MediaHub.Listener, NotifLi
         if (resumed) map.onResume();
     }
 
+    /** Time, date and weather, shown where the next-turn card goes while not navigating. */
+    private LinearLayout infoRow() {
+        LinearLayout r = Ui.row(this);
+        Ui.pad(r, 20, 12, 22, 12);
+        clockText = Ui.text(this, 34, 0xFFFFFFFF, Ui.bold);
+        r.addView(clockText);
+        LinearLayout dc = Ui.col(this);
+        dayText = Ui.text(this, 13, 0xFFFFFFFF, Ui.semibold);
+        dateText = Ui.text(this, 13, 0xB3FFFFFF, Ui.regular);
+        dc.addView(dayText);
+        dc.addView(dateText, Ui.margins(Ui.ll(Ui.WRAP, Ui.WRAP), 0, 3, 0, 0));
+        r.addView(dc, Ui.margins(Ui.ll(Ui.WRAP, Ui.WRAP), 14, 0, 0, 0));
+        View d = new View(this);
+        d.setBackgroundColor(0x26FFFFFF);
+        r.addView(d, Ui.margins(Ui.ll(1, 36), 18, 0, 18, 0));
+        weatherIcon = new ImageView(this);
+        weatherIcon.setImageDrawable(new GlyphDrawable("cloud", 0x99FFFFFF));
+        r.addView(weatherIcon, Ui.ll(30, 30));
+        LinearLayout wc = Ui.col(this);
+        tempText = Ui.text(this, 22, 0xFFFFFFFF, Ui.bold);
+        condText = Ui.text(this, 12, 0xB3FFFFFF, Ui.regular);
+        wc.addView(tempText);
+        wc.addView(condText, Ui.margins(Ui.ll(Ui.WRAP, Ui.WRAP), 0, 2, 0, 0));
+        r.addView(wc, Ui.margins(Ui.ll(Ui.WRAP, Ui.WRAP), 10, 0, 0, 0));
+        lastClockMinute = -1;
+        updateClock();
+        renderWeather();
+        return r;
+    }
+
+    private void updateClock() {
+        if (clockText == null) return;
+        Calendar cal = Calendar.getInstance();
+        int m = cal.get(Calendar.HOUR_OF_DAY) * 60 + cal.get(Calendar.MINUTE);
+        if (m == lastClockMinute) return;
+        lastClockMinute = m;
+        clockText.setText(DateFormat.format(DateFormat.is24HourFormat(this) ? "HH:mm" : "h:mm", cal));
+        dayText.setText(DateFormat.format("EEEE", cal));
+        dateText.setText(DateFormat.format("d MMMM", cal));
+    }
+
+    private void renderWeather() {
+        if (tempText == null) return;
+        Weather.Now w = Weather.current;
+        GlyphDrawable g = (GlyphDrawable) weatherIcon.getDrawable();
+        if (w == null) {
+            tempText.setText("--");
+            condText.setText("Weather");
+            g.setName("cloud");
+            g.setColor(0x99FFFFFF);
+            return;
+        }
+        tempText.setText(Math.round(w.temp) + "°");
+        condText.setText(w.label);
+        g.setName(w.glyph);
+        g.setColor(0xFFFFFFFF);
+    }
+
+    /** Asks for fresh weather for where the car is (or was last), at most every 20 minutes. */
+    private void refreshWeather() {
+        Location l = lastLoc != null ? lastLoc : lastKnown;
+        double lat = l != null ? l.getLatitude() : 52.2297, lon = l != null ? l.getLongitude() : 21.0122;
+        Weather.maybeFetch(lat, lon, weatherDone);
+    }
+
     // ------------------------------------------------------------ glass layout
 
     private void buildGlass() {
@@ -426,22 +506,9 @@ public class MainActivity extends Activity implements MediaHub.Listener, NotifLi
     }
 
     private void buildGlassNav() {
-        // Shown while not navigating
+        // Time, date and weather, shown while not navigating
         GlassPanel pl = new GlassPanel(this, map, 26);
-        LinearLayout pr = Ui.row(this);
-        Ui.pad(pr, 16, 13, 20, 13);
-        pr.addView(Ui.glyph(this, "nav", accent, 20, 18), Ui.ll(20, 20));
-        pillText = Ui.text(this, 15, 0xFFFFFFFF, Ui.semibold);
-        String navLabel = Apps.label(this, Prefs.navPkg(this));
-        pillText.setText(navLabel == null ? "Tap the map to navigate" : "Tap the map to open " + navLabel);
-        pr.addView(pillText, Ui.margins(Ui.ll(Ui.WRAP, Ui.WRAP), 10, 0, 0, 0));
-        pl.addView(pr, new FrameLayout.LayoutParams(Ui.WRAP, Ui.WRAP));
-        pl.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                openCardApp(Prefs.navPkg(MainActivity.this));
-            }
-        });
+        pl.addView(infoRow(), new FrameLayout.LayoutParams(Ui.WRAP, Ui.WRAP));
         stage.addView(pl, Ui.at(108, 14, Ui.WRAP, Ui.WRAP));
         pill = pl;
 
@@ -781,15 +848,10 @@ public class MainActivity extends Activity implements MediaHub.Listener, NotifLi
         });
         startMap();
 
-        // "Tap to open navigation" pill, shown when not navigating
-        LinearLayout pl = Ui.row(this);
-        pl.setBackground(Ui.roundStroke(0xD90E0F13, 999, 0x14FFFFFF, 1));
-        Ui.pad(pl, 12, 9, 14, 9);
-        pl.addView(Ui.glyph(this, "nav", accent, 18, 16), Ui.ll(18, 18));
-        pillText = Ui.text(this, 14, Ui.TEXT, Ui.semibold);
-        pl.addView(pillText, Ui.margins(Ui.ll(Ui.WRAP, Ui.WRAP), 8, 0, 0, 0));
-        String navLabel = Apps.label(this, Prefs.navPkg(this));
-        pillText.setText(navLabel == null ? "Tap to open navigation" : "Tap to open " + navLabel);
+        // Time, date and weather, shown when not navigating
+        LinearLayout pl = infoRow();
+        pl.setBackground(Ui.roundStroke(0xD90E0F13, 22, 0x14FFFFFF, 1));
+        pl.setClickable(true);
         card.addView(pl, Ui.at(16, 16, Ui.WRAP, Ui.WRAP));
         pill = pl;
 

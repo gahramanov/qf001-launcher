@@ -160,7 +160,7 @@ public class SettingsActivity extends Activity {
         LinearLayout about = Header.card(this, "ABOUT");
         about.addView(infoText("Car Launcher " + version()));
         about.addView(infoText("Subhan Gahramanov (Gladius Agency)"));
-        about.addView(infoText("Map data © OpenStreetMap contributors. Dark Matter tiles © CARTO."));
+        about.addView(infoText("Map data © OpenStreetMap contributors, map tiles OpenFreeMap / OpenMapTiles. Dark Matter tiles © CARTO. Weather data by Open-Meteo.com."));
         rcol.addView(about, Header.cardLp());
     }
 
